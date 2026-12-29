@@ -28,6 +28,16 @@ export function courtOf(f: Rated): Court {
   }
 }
 
+/** How to change whose court a feature is in, for a hint next to it. */
+export function courtHelp(f: Rated): string {
+  if (f.archivedAt) return "Restore this feature to work on it again.";
+  if (f.state === "done") return "Change the state to reopen it.";
+  if (f.suggested || f.ask) {
+    return "Claude needs an answer from you. After that, the state and AI level decide whose court it's in.";
+  }
+  return "To change whose court this is in, set the AI level below. Mine always puts it in your court, and Autopilot in Claude's.";
+}
+
 export interface YourMove {
   /** What is needed, in a few words. */
   text: string;

@@ -41,6 +41,10 @@
 }
 
 @layer base {
+  /* Shows when scrolling past the top or bottom, so it matches the navigation. */
+  html {
+    @apply bg-court-deep;
+  }
   body {
     @apply bg-page text-ink font-sans antialiased;
   }
