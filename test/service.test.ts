@@ -235,3 +235,38 @@ it("won't save Claude's change over one you made at the same moment", async () =
   expect(after.state).toBe("done");
   expect(after.notes).toEqual([]);
 });
+
+it("moves the latest change number on for every kind of change", async () => {
+  const { id } = await project("review");
+  const f = await add(you, id, { checklist: ["One"] });
+  const item = f.checklist[0]!.id;
+  const second = await add(you, id);
+  const changes: [string, () => Promise<unknown>][] = [
+    ["create a project", () => project("review")],
+    ["edit a project", () => you.updateProject(id, { goal: "New" })],
+    ["create a feature", () => add(you, id)],
+    ["edit a feature", () => you.updateFeature(f.id, { size: "large" })],
+    ["set a branch", () => you.updateFeature(f.id, { branch: "feat/1" })],
+    ["archive a feature", () => you.updateFeature(second.id, { archived: true })],
+    ["answer", () => answer(f.id, "approve")],
+    ["add a note", () => you.addNote(f.id, "Hello")],
+    ["add a checklist item", () => you.addChecklistItem(f.id, "Two")],
+    ["check an item", () => you.updateChecklistItem(item, { done: true })],
+    ["remove an item", () => you.removeChecklistItem(item)],
+    ["record a decision", () => you.recordDecision(id, decide())],
+    ["link a decision", () => you.linkDecision(f.id, 1)],
+    ["ask", () => claude.ask(f.id, "question", "Blue?")],
+  ];
+  for (const [name, change] of changes) {
+    const before = await you.latestChange();
+    await change();
+    expect(await you.latestChange(), name).toBeGreaterThan(before);
+  }
+});
+
+it("reads one row to find the latest change", async () => {
+  const { id } = await project("review");
+  for (let i = 0; i < 5; i++) await add(you, id);
+  const query = "select id from events order by id desc limit 1";
+  expect((await env.DB.prepare(query).run()).meta.rows_read).toBe(1);
+});

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useBlocker } from "react-router";
 import { ErrorToast } from "./ErrorToast";
+import { UnreachableNotice } from "./UnreachableNotice";
 
 const BUTTONS = {
   primary: "bg-court text-on-court hover:opacity-90",
@@ -170,13 +171,16 @@ export function Dialog({
       className={`overflow-y-auto bg-surface text-ink backdrop:bg-court-deep/50 ${shape}`}
     >
       <div className="space-y-6 p-5 sm:p-7">
-        <div className="flex items-start justify-between gap-4">
-          <h2 id={titleId} className="text-xl wrap-anywhere">
-            {title}
-          </h2>
-          <Button look="quiet" onClick={close}>
-            Close
-          </Button>
+        <div>
+          <div className="flex items-start justify-between gap-4">
+            <h2 id={titleId} className="text-xl wrap-anywhere">
+              {title}
+            </h2>
+            <Button look="quiet" onClick={close}>
+              Close
+            </Button>
+          </div>
+          <UnreachableNotice className="mt-6" />
         </div>
         {children}
       </div>

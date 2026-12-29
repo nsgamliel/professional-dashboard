@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 import type {
   ActivityEvent,
   Decision,
@@ -41,15 +42,43 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
   return data as T;
 }
 
+const CHECK_EVERY = 4000;
+
 export const queryClient = new QueryClient({
-  // Claude can change things at any moment, so the page keeps checking.
+  // Data is loaded again when something changes (see useWatchForChanges), or if loading it failed.
   // "always" because the server can be on this computer, reachable without Wi-Fi.
   defaultOptions: {
-    queries: { refetchInterval: 4000, retry: 1, networkMode: "always" },
+    queries: {
+      refetchInterval: (query) => (query.state.status === "error" ? CHECK_EVERY : false),
+      retry: 1,
+      networkMode: "always",
+    },
     mutations: { networkMode: "always" },
   },
   mutationCache: new MutationCache({ onError: (error) => showError(error.message) }),
 });
+
+const useLatestChange = () =>
+  useQuery({
+    queryKey: ["latest-change"],
+    queryFn: () => request<number>("/latest-change"),
+    refetchInterval: CHECK_EVERY,
+  });
+
+/**
+ * Claude can change things at any moment. This asks only for the number of the newest change, and
+ * loads what's on the page again when that number is different.
+ */
+export function useWatchForChanges() {
+  const client = useQueryClient();
+  const { data: latest } = useLatestChange();
+  useEffect(() => {
+    if (latest === undefined) return;
+    void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "latest-change" });
+  }, [client, latest]);
+}
+
+export const useIsUnreachable = () => useLatestChange().isError;
 
 export const useProjects = () =>
   useQuery({ queryKey: ["projects"], queryFn: () => request<Project[]>("/projects") });

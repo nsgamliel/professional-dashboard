@@ -1,6 +1,8 @@
 import { NavLink, Outlet } from "react-router";
+import { useWatchForChanges } from "../api";
 import { ErrorToast } from "./ErrorToast";
 import { ThemeSwitch } from "./ThemeSwitch";
+import { UnreachableNotice } from "./UnreachableNotice";
 
 const SECTIONS = [
   { to: "/", label: "Home", ready: false },
@@ -11,6 +13,7 @@ const SECTIONS = [
 ];
 
 export function Shell() {
+  useWatchForChanges();
   return (
     <div className="min-h-dvh sm:grid sm:grid-cols-[13rem_1fr]">
       <nav
@@ -39,6 +42,7 @@ export function Shell() {
         <ThemeSwitch />
       </nav>
       <main className="min-w-0 px-4 py-6 sm:px-8 sm:py-8">
+        <UnreachableNotice className="mb-6" />
         <Outlet />
       </main>
       <ErrorToast />
