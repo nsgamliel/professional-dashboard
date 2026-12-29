@@ -64,6 +64,19 @@ export class Dashboard {
 
   // Reading
 
+  /**
+   * The number of the newest history entry. Every change adds one, so if this hasn't moved,
+   * nothing has. It reads a single row, however long the history gets.
+   */
+  async latestChange(): Promise<number> {
+    const [row] = await this.db
+      .select({ id: t.events.id })
+      .from(t.events)
+      .orderBy(desc(t.events.id))
+      .limit(1);
+    return row?.id ?? 0;
+  }
+
   async projects(): Promise<Project[]> {
     return this.db.select().from(t.projects).orderBy(asc(t.projects.name));
   }

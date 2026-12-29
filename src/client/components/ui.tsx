@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useBlocker } from "react-router";
 import { ErrorToast } from "./ErrorToast";
+import { UnreachableNotice } from "./UnreachableNotice";
 
 const BUTTONS = {
   primary: "bg-court text-on-court hover:opacity-90",
@@ -169,6 +170,7 @@ export function Dialog({
       onMouseDown={closeIfOutside}
       className={`overflow-y-auto bg-surface text-ink backdrop:bg-court-deep/50 ${shape}`}
     >
+      <UnreachableNotice className="top-0" />
       <div className="space-y-6 p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <h2 id={titleId} className="text-xl wrap-anywhere">

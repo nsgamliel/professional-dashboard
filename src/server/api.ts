@@ -23,6 +23,7 @@ const body = async <T extends z.ZodType>(c: C, schema: T): Promise<z.output<T>> 
   schema.parse(await c.req.json());
 
 export const api = new Hono<{ Bindings: Env }>()
+  .get("/latest-change", async (c) => c.json(await you(c).latestChange()))
   .get("/projects", async (c) => c.json(await you(c).projects()))
   .post("/projects", async (c) =>
     c.json(await you(c).createProject(await body(c, projectInput)), 201),

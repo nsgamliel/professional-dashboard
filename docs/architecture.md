@@ -21,10 +21,14 @@ flowchart LR
 ## Example: Claude finishes a feature at the Review level
 
 1. Claude moves the feature to "checking". The rules allow this, so the service saves the move and its history entry together.
-2. The page asks for changes every few seconds. The rules say a feature being checked at this level is in your court, so it appears there with Approve and Send back.
+2. Every few seconds, the page asks for the number of the newest history entry. It has gone up, so the page loads its data again. The rules say a feature being checked at this level is in your court, so it appears there with Approve and Send back.
 3. You press Approve. The service records it as yours and marks the feature done.
 
 If Claude had tried to mark it done itself, the service would have refused and told Claude why.
+
+## Noticing changes
+
+Every change adds a numbered entry to the history, so the newest number works as a version for all the data. Checking it reads one row. The service must never change anything without adding an entry, or open pages won't notice. A test in `test/service.test.ts` goes through every kind of change to make sure.
 
 ## Safety
 

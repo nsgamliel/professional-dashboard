@@ -1,10 +1,12 @@
 import {
   MutationCache,
+  type Query,
   QueryClient,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 import type {
   ActivityEvent,
   Decision,
@@ -41,15 +43,50 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
   return data as T;
 }
 
+const CHECK_EVERY = 4000;
+
 export const queryClient = new QueryClient({
-  // Claude can change things at any moment, so the page keeps checking.
+  // Data is loaded again when something changes (see useWatchForChanges), or if loading it failed.
   // "always" because the server can be on this computer, reachable without Wi-Fi.
   defaultOptions: {
-    queries: { refetchInterval: 4000, retry: 1, networkMode: "always" },
+    queries: {
+      refetchInterval: (query) => (query.state.status === "error" ? CHECK_EVERY : false),
+      retry: 1,
+      networkMode: "always",
+    },
     mutations: { networkMode: "always" },
   },
   mutationCache: new MutationCache({ onError: (error) => showError(error.message) }),
 });
+
+const useLatestChange = () =>
+  useQuery({
+    queryKey: ["latest-change"],
+    queryFn: () => request<number>("/latest-change"),
+    refetchInterval: CHECK_EVERY,
+  });
+
+/**
+ * Claude can change things at any moment. This asks only for the number of the newest change, and
+ * loads what's on the page again when that number is different.
+ */
+export function useWatchForChanges() {
+  const client = useQueryClient();
+  const { data: latest } = useLatestChange();
+  useEffect(() => {
+    if (latest === undefined) return;
+    const filters = { predicate: (q: Query) => q.queryKey[0] !== "latest-change" };
+    // A first load already on its way may have read the data before this change. Without
+    // cancelling, its answer would be taken as up to date.
+    void client.cancelQueries(filters).then(() => client.invalidateQueries(filters));
+  }, [client, latest]);
+}
+
+/** Compares times because isError turns off briefly during each new attempt. */
+export function useIsUnreachable() {
+  const { errorUpdatedAt, dataUpdatedAt } = useLatestChange();
+  return errorUpdatedAt > dataUpdatedAt;
+}
 
 export const useProjects = () =>
   useQuery({ queryKey: ["projects"], queryFn: () => request<Project[]>("/projects") });
