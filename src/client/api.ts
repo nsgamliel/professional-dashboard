@@ -6,6 +6,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type {
+  ActivityEvent,
+  Decision,
+  DecisionInput,
   FeatureDetail,
   FeatureInput,
   FeaturePatch,
@@ -63,6 +66,13 @@ export const useFeature = (id: number) =>
     queryFn: () => request<FeatureDetail>(`/features/${id}`),
   });
 
+export const useActivity = (projectId?: number) =>
+  useQuery({
+    queryKey: ["activity", projectId],
+    queryFn: () =>
+      request<ActivityEvent[]>(projectId ? `/activity?project=${projectId}` : "/activity"),
+  });
+
 /** Any change can affect several views, so all of them refresh afterwards. */
 function useChange<Input, Output>(change: (input: Input) => Promise<Output>) {
   const client = useQueryClient();
@@ -98,4 +108,8 @@ export const useRemoveChecklistItem = () =>
 export const useLinkDecision = (featureId: number) =>
   useChange((number: number) =>
     request<FeatureDetail>(`/features/${featureId}/decisions/${number}`, "PUT"),
+  );
+export const useRecordDecision = (projectId: number) =>
+  useChange((input: DecisionInput) =>
+    request<Decision>(`/projects/${projectId}/decisions`, "POST", input),
   );

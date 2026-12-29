@@ -264,6 +264,19 @@ export function EditableText({
   );
 }
 
+export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-court underline underline-offset-4 wrap-anywhere"
+    >
+      {children}
+    </a>
+  );
+}
+
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="rounded-xl border border-dashed border-line px-6 py-10">
@@ -286,20 +299,20 @@ export function Loaded<T>({
   return <p className="text-muted">Loading</p>;
 }
 
-function describeTime(at: string) {
+function describeTime(at: string, timeOnly: boolean) {
   const date = new Date(at);
   const today = new Date();
-  if (date.toDateString() === today.toDateString()) {
+  if (timeOnly || date.toDateString() === today.toDateString()) {
     return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
   const year = date.getFullYear() === today.getFullYear() ? undefined : "numeric";
   return date.toLocaleDateString([], { month: "short", day: "numeric", year });
 }
 
-export function When({ at }: { at: string }) {
+export function When({ at, timeOnly = false }: { at: string; timeOnly?: boolean }) {
   return (
     <time dateTime={at} title={new Date(at).toLocaleString()} className="whitespace-nowrap">
-      {describeTime(at)}
+      {describeTime(at, timeOnly)}
     </time>
   );
 }

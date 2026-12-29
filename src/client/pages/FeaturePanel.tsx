@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router";
 import type { FeatureDetail } from "../../shared/model";
 import { courtOf, passesPlanning, yourMove } from "../../shared/rules";
 import {
@@ -18,6 +18,7 @@ import {
   Button,
   Dialog,
   EditableText,
+  ExternalLink,
   Field,
   inputClass,
   Loaded,
@@ -29,7 +30,8 @@ import { inheritableLevels } from "./FeatureForm";
 
 /** One feature, opened over the page it was chosen from. */
 export function FeaturePanel() {
-  const { projectId, featureId } = useParams();
+  const { featureId } = useParams();
+  const { search } = useLocation();
   const navigate = useNavigate();
   const query = useFeature(Number(featureId));
   const f = query.data;
@@ -38,7 +40,7 @@ export function FeaturePanel() {
       side
       key={featureId}
       title={f ? `${f.number} ${f.title}` : "Feature"}
-      onClose={() => void navigate(`/projects/${projectId}`, { preventScrollReset: true })}
+      onClose={() => void navigate({ pathname: "..", search }, { preventScrollReset: true })}
     >
       <Loaded query={query}>{(feature) => <Feature feature={feature} />}</Loaded>
     </Dialog>
@@ -382,18 +384,5 @@ function EditTitle({ feature: f }: { feature: FeatureDetail }) {
         Rename
       </Button>
     </form>
-  );
-}
-
-function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="text-court underline underline-offset-4 wrap-anywhere"
-    >
-      {children}
-    </a>
   );
 }

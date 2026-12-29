@@ -14,7 +14,7 @@ import { CourtMark } from "../components/Court";
 import { Button, Empty, Loaded } from "../components/ui";
 import { ProjectForm } from "./ProjectForm";
 
-export function ProjectsPage() {
+export function AllProjects() {
   const projects = useProjects();
   const features = useFeatures();
   const create = useCreateProject();
@@ -23,12 +23,6 @@ export function ProjectsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl">Projects</h1>
-        <Button look="primary" onClick={() => setAdding(true)}>
-          New project
-        </Button>
-      </div>
       <Loaded query={projects}>
         {(all) =>
           all.length === 0 ? (
@@ -58,6 +52,9 @@ export function ProjectsPage() {
           )
         }
       </Loaded>
+      <Button look="primary" onClick={() => setAdding(true)}>
+        New project
+      </Button>
       {adding && (
         <ProjectForm
           onClose={() => setAdding(false)}
