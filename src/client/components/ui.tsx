@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useBlocker } from "react-router";
-import { ErrorToast } from "./ErrorToast";
+import { Toast } from "./Toast";
 import { UnreachableNotice } from "./UnreachableNotice";
 
 const BUTTONS = {
@@ -182,7 +182,7 @@ export function Dialog({
         </div>
         {children}
       </div>
-      <ErrorToast />
+      <Toast />
     </dialog>
   );
 }

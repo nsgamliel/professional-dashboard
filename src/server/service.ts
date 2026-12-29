@@ -1,8 +1,8 @@
 /**
- * Everything that reads or changes projects. The interface and Claude both go through here,
+ * Everything that reads or changes the data. The interface and Claude both go through here,
  * so the AI-level rules and the history apply to both.
  */
-import { and, asc, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
@@ -16,7 +16,12 @@ import {
   type FeatureDetail,
   type FeaturePatch,
   type FeatureSummary,
+  type HitList,
   LABELS,
+  type ListItem,
+  type listItemInput,
+  type ListItemPatch,
+  type ListOrderInput,
   type Project,
   type ProjectDetail,
   type projectInput,
@@ -25,6 +30,8 @@ import {
   type State,
 } from "../shared/model";
 import {
+  courtOf,
+  finishesYourPart,
   levelOf,
   passesPlanning,
   whyClaudeCannotEdit,
@@ -518,6 +525,138 @@ export class Dashboard {
     return this.feature(featureId);
   }
 
+  // The hit list. It's the user's own, so nothing here is open to Claude.
+
+  async hitList(today: string): Promise<HitList> {
+    const [items, [last]] = await Promise.all([
+      this.db
+        .select()
+        .from(t.listItems)
+        .where(
+          and(
+            isNull(t.listItems.deletedAt),
+            or(isNull(t.listItems.doneAt), gte(t.listItems.day, today)),
+          ),
+        )
+        .orderBy(asc(t.listItems.position), asc(t.listItems.id)),
+      this.db
+        .select({ day: max(t.listDays.day) })
+        .from(t.listDays)
+        .where(lt(t.listDays.day, today)),
+    ]);
+    return { items, lastDay: last?.day ?? null };
+  }
+
+  async addListItem(input: z.output<typeof listItemInput>): Promise<ListItem> {
+    this.onlyYou();
+    if (input.featureId) {
+      if (courtOf(await this.summary(input.featureId)) === "nobody") {
+        throw new NotAllowed("That feature is already finished.");
+      }
+      await this.requireNotListed(input.featureId);
+    }
+    const [[row]] = await this.db.batch([
+      this.db
+        .insert(t.listItems)
+        .values({ ...input, position: LAST_POSITION, createdAt: now() })
+        .returning(),
+      this.useDay(input.day),
+      this.event(null, null, `added ${quote(input.text)} to the list for ${input.day}`),
+    ]);
+    return row!;
+  }
+
+  async updateListItem(id: number, patch: ListItemPatch): Promise<ListItem> {
+    this.onlyYou();
+    const before = await this.listItem(id);
+    if (before.deletedAt && patch.deleted !== false) {
+      throw new NotFound("That item was deleted.");
+    }
+    const text = quote(patch.text ?? before.text);
+    const set: Partial<Record<keyof ListItem, unknown>> = {};
+    const changes: string[] = [];
+    if (changed(patch.text, before.text)) {
+      set.text = patch.text;
+      changes.push(`reworded ${quote(before.text)} to ${text} on the list`);
+    }
+    if (changed(patch.category, before.category)) {
+      set.category = patch.category;
+      set.position = LAST_POSITION;
+      changes.push(`moved ${text} to ${LABELS[patch.category]} on the list`);
+    }
+    const newDay = patch.day !== undefined && (patch.day !== before.day || before.later);
+    if (newDay) {
+      Object.assign(set, { day: patch.day, later: false, position: LAST_POSITION });
+      changes.push(`put ${text} on the list for ${patch.day}`);
+    } else if (patch.later && !before.later) {
+      set.later = true;
+      changes.push(`left ${text} for later`);
+    }
+    if (changed(patch.done, !!before.doneAt)) {
+      set.doneAt = patch.done ? now() : null;
+      changes.push(`${patch.done ? "checked off" : "unchecked"} ${text} on the list`);
+    }
+    if (changed(patch.deleted, !!before.deletedAt)) {
+      set.deletedAt = patch.deleted ? now() : null;
+      changes.push(`${patch.deleted ? "deleted" : "restored"} ${text} on the list`);
+    }
+    if (before.featureId && (set.doneAt === null || set.deletedAt === null)) {
+      await this.requireNotListed(before.featureId, id);
+    }
+    if (changes.length > 0) {
+      await this.batch([
+        this.db
+          .update(t.listItems)
+          .set(set as Partial<ListItem>)
+          .where(eq(t.listItems.id, id)),
+        ...(newDay ? [this.useDay(patch.day!)] : []),
+        ...changes.map((change) => this.event(null, null, change)),
+      ]);
+    }
+    return this.listItem(id);
+  }
+
+  async reorderList({ day, category, ids }: ListOrderInput): Promise<void> {
+    this.onlyYou();
+    const found = await this.db
+      .select({ id: t.listItems.id })
+      .from(t.listItems)
+      .where(and(eq(t.listItems.day, day), isNull(t.listItems.deletedAt)));
+    const onList = new Set(found.map((item) => item.id));
+    if (!ids.every((id) => onList.has(id))) {
+      throw new NotAllowed("The list changed while you were moving that. Try again.");
+    }
+    await this.batch([
+      ...ids.map((id, position) =>
+        this.db.update(t.listItems).set({ category, position }).where(eq(t.listItems.id, id)),
+      ),
+      this.event(null, null, `reordered ${LABELS[category]} on the list for ${day}`),
+    ]);
+  }
+
+  private onlyYou() {
+    if (this.actor === "claude") throw new NotAllowed("Only the user changes their hit list.");
+  }
+
+  private async listItem(id: number): Promise<ListItem> {
+    const [row] = await this.db.select().from(t.listItems).where(eq(t.listItems.id, id));
+    if (!row) throw new NotFound("That item doesn't exist.");
+    return row;
+  }
+
+  /** A feature is on the list once at most, so it can't be finished in one place and open in another. */
+  private async requireNotListed(featureId: number, exceptId = 0) {
+    const [other] = await this.db
+      .select({ id: t.listItems.id })
+      .from(t.listItems)
+      .where(and(OPEN_ITEM, eq(t.listItems.featureId, featureId), ne(t.listItems.id, exceptId)));
+    if (other) throw new NotAllowed("That feature is already on your list.");
+  }
+
+  private useDay(day: string) {
+    return this.db.insert(t.listDays).values({ day }).onConflictDoNothing();
+  }
+
   // Helpers
 
   private link(featureId: number, decisionId: number) {
@@ -573,7 +712,7 @@ export class Dashboard {
       .values({ featureId, author: this.actor, body, createdAt: now() });
   }
 
-  private event(projectId: number, featureId: number | null, text: string) {
+  private event(projectId: number | null, featureId: number | null, text: string) {
     return this.db
       .insert(t.events)
       .values({ projectId, featureId, actor: this.actor, text, createdAt: now() });
@@ -584,9 +723,11 @@ export class Dashboard {
    *
    * With `onlyIfUnchanged`, nothing is saved if the feature changed since it was read. Claude's
    * changes need that because the rules were checked against what was read.
+   *
+   * If this finishes your part, the feature is checked off your hit list too.
    */
   private async save(
-    f: Feature,
+    f: FeatureSummary,
     set: Partial<Feature>,
     changes: string[],
     extra: BatchItem<"sqlite">[] = [],
@@ -605,6 +746,14 @@ export class Dashboard {
           .set({ ...set, updatedAt })
           .where(eq(t.features.id, f.id)),
         ...extra,
+        ...(finishesYourPart(f, { ...f, ...set })
+          ? [
+              this.db
+                .update(t.listItems)
+                .set({ doneAt: now() })
+                .where(and(OPEN_ITEM, eq(t.listItems.featureId, f.id))),
+            ]
+          : []),
         ...changes.map((text) => this.event(f.projectId, f.id, text)),
       ]);
     } catch (error) {
@@ -623,6 +772,9 @@ export class Dashboard {
 function describe(error: unknown): string {
   return error instanceof Error ? `${error.message} ${describe(error.cause)}` : "";
 }
+
+const OPEN_ITEM = and(isNull(t.listItems.doneAt), isNull(t.listItems.deletedAt));
+const LAST_POSITION = sql<number>`(select coalesce(max(position), 0) + 1 from list_items)`;
 
 const CLEAR_ASK = { ask: null, askKind: null } as const;
 

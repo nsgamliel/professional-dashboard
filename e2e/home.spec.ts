@@ -1,0 +1,147 @@
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+
+const at = (day: string, time = "10:00") => new Date(`${day}T${time}:00`);
+const row = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
+const check = (page: Page, text: string) => page.getByRole("checkbox", { name: text });
+
+async function add(page: Page, text: string, category = "Other") {
+  await page.getByLabel("Category").selectOption(category);
+  await page.getByLabel("Add to the list").fill(text);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(check(page, text)).toBeVisible();
+}
+
+// The tests share a database, so each clears the list first.
+test.beforeEach(async ({ request }) => {
+  const { items } = await (await request.get("/api/list?today=2000-01-01")).json();
+  for (const { id } of items) await request.patch(`/api/list/${id}`, { data: { deleted: true } });
+});
+
+async function feature(request: APIRequestContext, title: string) {
+  const project = await (await request.post("/api/projects", { data: { name: "Demo" } })).json();
+  const data = { title, state: "checking" };
+  return (await request.post(`/api/projects/${project.id}/features`, { data })).json();
+}
+
+test("plans a day, finishes it, and carries leftovers forward", async ({ page }) => {
+  await page.clock.setFixedTime(at("2026-03-02"));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Monday, March 2" })).toBeVisible();
+  await add(page, "Graph problem", "LeetCode");
+  await add(page, "Book the dentist");
+  await add(page, "Water the plants");
+  await expect(page.getByText("0 of 3 done")).toBeVisible();
+  await check(page, "Graph problem").check();
+  await expect(page.getByText("1 of 3 done")).toBeVisible();
+
+  // Still Monday's list at 3 a.m., and leftovers by 10.
+  await page.clock.setFixedTime(at("2026-03-03", "03:00"));
+  await page.reload();
+  await expect(page.getByText("1 of 3 done")).toBeVisible();
+  await page.clock.setFixedTime(at("2026-03-03"));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Left from last time" })).toBeVisible();
+  await expect(check(page, "Graph problem")).toBeHidden();
+  await page.getByRole("button", { name: "Add Book the dentist to today" }).click();
+  await page.getByRole("button", { name: "Leave Water the plants for later" }).click();
+  await expect(page.getByRole("heading", { name: "Left from last time" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Still open" })).toBeVisible();
+  await expect(row(page, "Water the plants")).toContainText("Since");
+
+  await check(page, "Book the dentist").check();
+  await expect(page.getByText("Done for the day")).toBeVisible();
+  await expect(page.getByRole("link", { name: "1 still open" })).toBeVisible();
+
+  // Checked by mistake.
+  await check(page, "Water the plants").click();
+  await expect(check(page, "Water the plants")).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(check(page, "Water the plants")).toBeVisible();
+});
+
+test("plans tomorrow, edits an item, and undoes a delete", async ({ page }) => {
+  await page.clock.setFixedTime(at("2026-03-10"));
+  await page.goto("/home/tomorrow");
+  await add(page, "Call bak");
+  await expect(page.getByRole("link", { name: "Tomorrow 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit Call bak" }).click();
+  await page.getByLabel("What").fill("Call back");
+  await page.getByRole("combobox", { name: "List" }).selectOption("Today");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Nothing on tomorrow's list yet")).toBeVisible();
+
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("button", { name: "Edit Call back" }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(check(page, "Call back")).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(check(page, "Call back")).toBeVisible();
+});
+
+test("finishing a linked feature checks it off the list", async ({ page, request }) => {
+  await feature(request, "Search page");
+  await page.goto("/home/today");
+  await page.getByLabel("Add to the list").fill("search");
+  await page
+    .getByRole("button", { name: /Search page/ })
+    .first()
+    .click();
+  await expect(check(page, "Search page")).not.toBeChecked();
+  await expect(row(page, "Search page")).toContainText("Review the work");
+
+  await page.getByRole("link", { name: "Demo 1" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/home\/today$/);
+  await expect(check(page, "Search page")).toBeChecked();
+  await expect(page.getByText("Done for the day")).toBeVisible();
+});
+
+test("drags items into a new order and other categories", async ({ page }) => {
+  await page.goto("/home/today");
+  for (const text of ["First", "Second", "Third"]) await add(page, text);
+  await add(page, "Problem", "LeetCode");
+  const names = (category: string) =>
+    page
+      .getByRole("region", { name: category })
+      .getByRole("checkbox")
+      .evaluateAll((boxes) => boxes.map((box) => box.closest("label")!.textContent));
+  const drag = async (from: string, to: () => ReturnType<Page["getByText"]>) => {
+    await page.getByRole("button", { name: `Move ${from}` }).hover();
+    // Items shift during a drag, so find the target first, unless it only appears then.
+    const before = (await to().isVisible()) ? await to().boundingBox() : null;
+    await page.mouse.down();
+    const handle = (await page.getByRole("button", { name: `Move ${from}` }).boundingBox())!;
+    await page.mouse.move(handle.x + 25, handle.y + 12, { steps: 3 });
+    const box = before ?? (await to().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
+    await page.waitForTimeout(300);
+    await page.mouse.up();
+  };
+
+  await drag("Third", () => check(page, "First"));
+  await expect.poll(() => names("Other")).toEqual(["Third", "First", "Second"]);
+  await drag("Second", () => check(page, "Problem"));
+  await expect
+    .poll(async () => (await names("LeetCode")).toSorted())
+    .toEqual(["Problem", "Second"]);
+  await drag("First", () =>
+    page.getByRole("group", { name: "Other categories" }).getByText("Networking"),
+  );
+  await expect.poll(() => names("Networking")).toEqual(["First"]);
+
+  const handle = page.getByRole("button", { name: "Move Problem" });
+  const before = await names("LeetCode");
+  await handle.focus();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(300);
+  await page.keyboard.press(before[0] === "Problem" ? "ArrowDown" : "ArrowUp");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Space");
+  await expect.poll(() => names("LeetCode")).toEqual(before.toReversed());
+
+  await page.reload();
+  await expect.poll(() => names("LeetCode")).toEqual(before.toReversed());
+  expect(await names("Other")).toEqual(["Third"]);
+  expect(await names("Networking")).toEqual(["First"]);
+});

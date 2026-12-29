@@ -6,9 +6,13 @@ import {
   decisionInput,
   type FeatureInput,
   featureInput,
+  type ListItem,
+  type ListItemInput,
+  listItemInput,
   projectInput,
   respondInput,
 } from "../src/shared/model";
+import { groupItems } from "../src/shared/hitList";
 import { courtOf } from "../src/shared/rules";
 import { Dashboard, NotAllowed } from "../src/server/service";
 
@@ -25,6 +29,8 @@ const answer = async (id: number, value: "approve" | "send_back", note?: string)
   const { updatedAt: seen } = await you.feature(id);
   return you.respond(id, respondInput.parse({ answer: value, note, seen }));
 };
+const list = (input: Partial<ListItemInput> = {}) =>
+  you.addListItem(listItemInput.parse({ text: "Item", day: "2026-01-05", ...input }));
 const history = async (id: number) =>
   (await you.feature(id)).history.map((e) => `${e.actor} ${e.text}`).toReversed();
 
@@ -241,6 +247,7 @@ it("moves the latest change number on for every kind of change", async () => {
   const f = await add(you, id, { checklist: ["One"] });
   const item = f.checklist[0]!.id;
   const second = await add(you, id);
+  const listed = await list();
   const changes: [string, () => Promise<unknown>][] = [
     ["create a project", () => project("review")],
     ["edit a project", () => you.updateProject(id, { goal: "New" })],
@@ -255,6 +262,17 @@ it("moves the latest change number on for every kind of change", async () => {
     ["remove an item", () => you.removeChecklistItem(item)],
     ["record a decision", () => you.recordDecision(id, decide())],
     ["link a decision", () => you.linkDecision(f.id, 1)],
+    ["add to the hit list", () => list({ text: "New" })],
+    ["edit a list item", () => you.updateListItem(listed.id, { text: "Newer" })],
+    ["check a list item", () => you.updateListItem(listed.id, { done: true })],
+    ["leave a list item", () => you.updateListItem(listed.id, { later: true })],
+    ["delete a list item", () => you.updateListItem(listed.id, { deleted: true })],
+    ["undo that", () => you.updateListItem(listed.id, { deleted: false })],
+    ["put it on another day", () => you.updateListItem(listed.id, { day: "2026-01-06" })],
+    [
+      "reorder the hit list",
+      () => you.reorderList({ day: "2026-01-06", category: "other", ids: [listed.id] }),
+    ],
     ["ask", () => claude.ask(f.id, "question", "Blue?")],
   ];
   for (const [name, change] of changes) {
@@ -269,4 +287,171 @@ it("reads one row to find the latest change", async () => {
   for (let i = 0; i < 5; i++) await add(you, id);
   const query = "select id from events order by id desc limit 1";
   expect((await env.DB.prepare(query).run()).meta.rows_read).toBe(1);
+});
+
+describe("the hit list", () => {
+  const groups = async (today: string) => {
+    const grouped = groupItems(await you.hitList(today), today);
+    return Object.fromEntries(
+      Object.entries(grouped).map(([name, items]: [string, ListItem[]]) => [
+        name,
+        items.map((i) => i.text),
+      ]),
+    );
+  };
+  const nothing = { today: [], tomorrow: [], leftovers: [], stillOpen: [] };
+
+  beforeEach(async () => {
+    await env.DB.batch([
+      env.DB.prepare("delete from list_items"),
+      env.DB.prepare("delete from list_days"),
+    ]);
+  });
+
+  it("keeps every unfinished item, day after day", async () => {
+    const friday = await list({ text: "Friday", day: "2026-01-02" });
+    await list({ text: "Friday, never touched", day: "2026-01-02" });
+    const done = await list({ text: "Finished", day: "2026-01-02" });
+    await you.updateListItem(done.id, { done: true });
+    expect(await groups("2026-01-02")).toEqual({
+      ...nothing,
+      today: ["Friday", "Friday, never touched", "Finished"],
+    });
+    // After a weekend with no list, Friday is still the last time.
+    const leftovers = ["Friday", "Friday, never touched"];
+    expect(await groups("2026-01-05")).toEqual({ ...nothing, leftovers });
+
+    await you.updateListItem(friday.id, { day: "2026-01-05" });
+    await list({ text: "Monday", day: "2026-01-05" });
+    expect(await groups("2026-01-05")).toEqual({
+      ...nothing,
+      today: ["Friday", "Monday"],
+      leftovers: ["Friday, never touched"],
+    });
+    expect(await groups("2026-01-06")).toEqual({
+      ...nothing,
+      leftovers: ["Friday", "Monday"],
+      stillOpen: ["Friday, never touched"],
+    });
+    expect(await groups("2027-01-01")).toEqual({
+      ...nothing,
+      leftovers: ["Friday", "Monday"],
+      stillOpen: ["Friday, never touched"],
+    });
+  });
+
+  it("doesn't bring back older leftovers once the newer ones have moved on", async () => {
+    await list({ text: "Old", day: "2026-01-01" });
+    const newer = await list({ text: "Newer", day: "2026-01-02" });
+    await you.updateListItem(newer.id, { day: "2026-01-05" });
+    expect(await groups("2026-01-05")).toEqual({
+      ...nothing,
+      today: ["Newer"],
+      stillOpen: ["Old"],
+    });
+  });
+
+  it("leaves an item for later until it's put on a list again", async () => {
+    const { id } = await list({ text: "Later", day: "2026-01-02" });
+    await you.updateListItem(id, { later: true });
+    expect(await groups("2026-01-05")).toEqual({ ...nothing, stillOpen: ["Later"] });
+    await you.updateListItem(id, { day: "2026-01-06" });
+    expect(await groups("2026-01-05")).toEqual({ ...nothing, tomorrow: ["Later"] });
+    expect(await groups("2026-01-06")).toEqual({ ...nothing, today: ["Later"] });
+  });
+
+  it("can undo a delete", async () => {
+    const { id } = await list({ text: "Oops" });
+    await you.updateListItem(id, { deleted: true });
+    expect(await groups("2026-01-05")).toEqual(nothing);
+    await expect(you.updateListItem(id, { text: "Gone" })).rejects.toThrow(/deleted/);
+    await you.updateListItem(id, { deleted: false });
+    expect(await groups("2026-01-05")).toEqual({ ...nothing, today: ["Oops"] });
+  });
+
+  it("reorders a category and takes in items from others", async () => {
+    const a = await list({ text: "A" });
+    const b = await list({ text: "B" });
+    const c = await list({ text: "C", category: "leetcode" });
+    await you.reorderList({ day: "2026-01-05", category: "other", ids: [c.id, b.id, a.id] });
+    expect((await groups("2026-01-05")).today).toEqual(["C", "B", "A"]);
+    expect((await you.hitList("2026-01-05")).items.map((i) => i.category)).toEqual(
+      Array(3).fill("other"),
+    );
+    await list({ text: "D" });
+    expect((await groups("2026-01-05")).today).toEqual(["C", "B", "A", "D"]);
+    await expect(
+      you.reorderList({ day: "2026-01-06", category: "other", ids: [a.id] }),
+    ).rejects.toThrow(/changed/);
+  });
+
+  describe("with a linked feature", () => {
+    const listed = async (featureId: number) =>
+      (await you.hitList("2026-01-05")).items.find((i) => i.featureId === featureId)!;
+
+    beforeEach(async () => {
+      projectId = (await project("review")).id;
+    });
+
+    it("checks the item off when you finish your part", async () => {
+      const f = await add(you, projectId, { state: "checking" });
+      await list({ featureId: f.id });
+      await you.addNote(f.id, "Looking now");
+      expect((await listed(f.id)).doneAt).toBeNull();
+      await answer(f.id, "send_back", "Broken");
+      expect((await listed(f.id)).doneAt).not.toBeNull();
+    });
+
+    it("checks the item off when the feature is done, even if it was Claude's", async () => {
+      const auto = (await project("autopilot")).id;
+      const f = await add(claude, auto);
+      await list({ featureId: f.id });
+      await claude.updateFeature(f.id, { noDecisions: true, state: "building" });
+      expect((await listed(f.id)).doneAt).toBeNull();
+      await claude.updateFeature(f.id, { state: "done" });
+      expect((await listed(f.id)).doneAt).not.toBeNull();
+    });
+
+    it("leaves the item alone when only the AI level changes", async () => {
+      const f = await add(you, projectId, { state: "checking" });
+      await list({ featureId: f.id });
+      await you.updateFeature(f.id, { aiLevel: "autopilot" });
+      expect((await listed(f.id)).doneAt).toBeNull();
+    });
+
+    it("never changes the feature from the list", async () => {
+      const f = await add(you, projectId, { state: "checking" });
+      const item = await list({ featureId: f.id });
+      await you.updateListItem(item.id, { done: true });
+      expect(await you.feature(f.id)).toMatchObject({ state: "checking", updatedAt: f.updatedAt });
+    });
+
+    it("lists a feature once at a time, and only while it's unfinished", async () => {
+      const f = await add(you, projectId);
+      const item = await list({ featureId: f.id });
+      await expect(list({ featureId: f.id })).rejects.toThrow(/already on/);
+      await you.updateListItem(item.id, { done: true });
+      await list({ featureId: f.id });
+      await expect(you.updateListItem(item.id, { done: false })).rejects.toThrow(/already on/);
+      await you.updateFeature(f.id, { state: "done" });
+      await expect(list({ featureId: f.id })).rejects.toThrow(/finished/);
+    });
+  });
+
+  it("is only yours to change", async () => {
+    const { id } = await list();
+    await expect(claude.updateListItem(id, { done: true })).rejects.toThrow(NotAllowed);
+    await expect(
+      claude.addListItem(listItemInput.parse({ text: "x", day: "2026-01-05" })),
+    ).rejects.toThrow(NotAllowed);
+    await expect(
+      claude.reorderList({ day: "2026-01-05", category: "other", ids: [id] }),
+    ).rejects.toThrow(NotAllowed);
+  });
+
+  it("stays out of project activity", async () => {
+    await project("review");
+    await list({ text: "Private errand" });
+    expect((await you.activity()).some((e) => e.text.includes("Private errand"))).toBe(false);
+  });
 });

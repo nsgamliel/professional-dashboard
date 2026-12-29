@@ -14,10 +14,8 @@ import { CourtMark } from "../components/Court";
 import { FeatureList } from "../components/FeatureList";
 import { Tabs } from "../components/Tabs";
 import { Empty, Field, Loaded, Select } from "../components/ui";
+import { isOpen, isYours } from "../filters";
 import { byPriority, byPriorityThenSize } from "../sorting";
-
-const isOpen = (f: FeatureSummary) => f.projectStatus === "active" && f.state !== "done";
-const isYours = (f: FeatureSummary) => isOpen(f) && courtOf(f) === "you";
 
 export function ProjectsLayout() {
   const yours = (useFeatures().data ?? []).filter(isYours).length;

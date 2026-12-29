@@ -1,11 +1,11 @@
 import { NavLink, Outlet } from "react-router";
 import { useWatchForChanges } from "../api";
-import { ErrorToast } from "./ErrorToast";
+import { Toast } from "./Toast";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { UnreachableNotice } from "./UnreachableNotice";
 
 const SECTIONS = [
-  { to: "/", label: "Home", ready: false },
+  { to: "/home", label: "Home", ready: true },
   { to: "/projects", label: "Projects", ready: true },
   { to: "/applications", label: "Applications", ready: false },
   { to: "/leetcode", label: "LeetCode", ready: false },
@@ -25,7 +25,6 @@ export function Shell() {
             <li key={s.to}>
               <NavLink
                 to={s.to}
-                end={s.to === "/"}
                 className={({ isActive }) =>
                   `block whitespace-nowrap px-3 py-3 outline-offset-[-3px] focus-visible:outline-white sm:rounded-md sm:py-2 ${
                     isActive
@@ -47,7 +46,7 @@ export function Shell() {
           <Outlet />
         </main>
       </div>
-      <ErrorToast />
+      <Toast />
     </div>
   );
 }

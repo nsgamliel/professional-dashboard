@@ -77,5 +77,15 @@ function addSampleRows(file) {
   db.exec("update decisions set status = 'superseded', superseded_by_id = 2 where id = 1");
   add("feature_decisions", { feature_id: 8, decision_id: 2 });
   add("events", { project_id: 3, feature_id: 8, actor: "you", text: tricky, created_at: time });
+  add("events", { actor: "you", text: "Not about a project", created_at: time });
+  add("list_days", { day: "2026-01-02" });
+  add("list_items", {
+    text: tricky,
+    category: "projects",
+    feature_id: 8,
+    day: "2026-01-02",
+    position: 1,
+    created_at: time,
+  });
   db.close();
 }

@@ -8,6 +8,7 @@ export const SIZES = ["small", "medium", "large"] as const;
 export const ACTORS = ["you", "claude"] as const;
 export const ASK_KINDS = ["question", "approval"] as const;
 export const DECISION_STATUSES = ["accepted", "superseded"] as const;
+export const CATEGORIES = ["projects", "applications", "leetcode", "networking", "other"] as const;
 
 export type AiLevel = (typeof AI_LEVELS)[number];
 export type State = (typeof STATES)[number];
@@ -17,9 +18,10 @@ export type Size = (typeof SIZES)[number];
 export type Actor = (typeof ACTORS)[number];
 export type AskKind = (typeof ASK_KINDS)[number];
 export type DecisionStatus = (typeof DECISION_STATUSES)[number];
+export type Category = (typeof CATEGORIES)[number];
 
 export const LABELS: Record<
-  AiLevel | State | ProjectStatus | Priority | Size | DecisionStatus,
+  AiLevel | State | ProjectStatus | Priority | Size | DecisionStatus | Category,
   string
 > = {
   mine: "Mine",
@@ -41,6 +43,11 @@ export const LABELS: Record<
   large: "Large",
   accepted: "Accepted",
   superseded: "Superseded",
+  projects: "Projects",
+  applications: "Applications",
+  leetcode: "LeetCode",
+  networking: "Networking",
+  other: "Other",
 };
 
 const title = z.string().trim().min(1, "Give it a title").max(200);
@@ -118,11 +125,40 @@ export const decisionInput = z.object({
   supersedes: z.number().int().positive().optional(),
 });
 
+const itemId = z.number().int().positive();
+export const listItemInput = z.object({
+  text: title,
+  category: z.enum(CATEGORIES).default("other"),
+  day,
+  featureId: itemId.nullable().default(null),
+});
+export const listItemPatch = z
+  .object({
+    text: title,
+    category: z.enum(CATEGORIES),
+    /** Puts it on that day's list. */
+    day,
+    /** Leaves it under "Still open" until it's put on a list again. */
+    later: z.literal(true),
+    done: z.boolean(),
+    deleted: z.boolean(),
+  })
+  .partial();
+/** One category of a day's list, in its new order. Items from other categories join this one. */
+export const listOrderInput = z.object({
+  day,
+  category: z.enum(CATEGORIES),
+  ids: z.array(itemId).min(1).max(500),
+});
+
 export type ProjectInput = z.input<typeof projectInput>;
 export type ProjectPatch = z.infer<typeof projectPatch>;
 export type FeatureInput = z.input<typeof featureInput>;
 export type FeaturePatch = z.infer<typeof featurePatch>;
 export type DecisionInput = z.input<typeof decisionInput>;
+export type ListItemInput = z.input<typeof listItemInput>;
+export type ListItemPatch = z.infer<typeof listItemPatch>;
+export type ListOrderInput = z.infer<typeof listOrderInput>;
 export type RespondInput = z.input<typeof respondInput>;
 
 export interface Project {
@@ -185,7 +221,8 @@ export interface Note {
 }
 export interface HistoryEvent {
   id: number;
-  projectId: number;
+  /** Null for changes outside projects, such as to the hit list. */
+  projectId: number | null;
   featureId: number | null;
   actor: Actor;
   text: string;
@@ -222,4 +259,25 @@ export interface ProjectDetail extends Project {
   features: FeatureSummary[];
   archived: FeatureSummary[];
   decisions: DecisionWithFeatures[];
+}
+/** Something on the hit list. */
+export interface ListItem {
+  id: number;
+  text: string;
+  category: Category;
+  featureId: number | null;
+  /** The day of the last list it was on. */
+  day: string;
+  /** You chose to leave it under "Still open". */
+  later: boolean;
+  position: number;
+  createdAt: string;
+  doneAt: string | null;
+  deletedAt: string | null;
+}
+export interface HitList {
+  /** Everything unfinished, and what's finished from today on. */
+  items: ListItem[];
+  /** The last day before today that had a list. */
+  lastDay: string | null;
 }
