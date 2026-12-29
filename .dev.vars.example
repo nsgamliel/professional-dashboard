@@ -1,0 +1,4 @@
+# Copied to .dev.vars by scripts/setup.mjs, which fills in a random token.
+# LOCAL=true lets the server answer without a login. Never set it in production.
+LOCAL=true
+MCP_TOKEN=replace-me
