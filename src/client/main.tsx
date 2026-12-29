@@ -1,14 +1,23 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate, RouterProvider, useParams } from "react-router";
 import { queryClient } from "./api";
 import { Shell } from "./components/Shell";
 import "./index.css";
+import { AllProjects } from "./pages/AllProjects";
 import { ComingSoon } from "./pages/ComingSoon";
 import { FeaturePanel } from "./pages/FeaturePanel";
-import { ProjectPage } from "./pages/ProjectPage";
-import { ProjectsPage } from "./pages/ProjectsPage";
+import { Board, ProjectPage } from "./pages/ProjectPage";
+import { Activity, InYourCourt, PickSomething, ProjectsLayout } from "./pages/ProjectsViews";
+import { Decisions, ProjectHistory } from "./pages/ProjectTabs";
+
+const featurePanel = { path: "features/:featureId", element: <FeaturePanel /> };
+
+function ToBoard() {
+  const { projectId, featureId } = useParams();
+  return <Navigate to={`/projects/${projectId}/board/features/${featureId}`} replace />;
+}
 
 const router = createBrowserRouter([
   {
@@ -23,11 +32,26 @@ const router = createBrowserRouter([
           />
         ),
       },
-      { path: "/projects", element: <ProjectsPage /> },
+      {
+        element: <ProjectsLayout />,
+        children: [
+          { path: "/projects", element: <AllProjects /> },
+          { path: "/projects/court", element: <InYourCourt />, children: [featurePanel] },
+          { path: "/projects/pick", element: <PickSomething />, children: [featurePanel] },
+          { path: "/projects/activity", element: <Activity />, children: [featurePanel] },
+        ],
+      },
       {
         path: "/projects/:projectId",
         element: <ProjectPage />,
-        children: [{ path: "features/:featureId", element: <FeaturePanel /> }],
+        children: [
+          { index: true, element: <Navigate to="board" replace /> },
+          { path: "board", element: <Board />, children: [featurePanel] },
+          { path: "decisions", element: <Decisions />, children: [featurePanel] },
+          { path: "history", element: <ProjectHistory />, children: [featurePanel] },
+          // A short address for links from elsewhere.
+          { path: "features/:featureId", element: <ToBoard /> },
+        ],
       },
       {
         path: "/applications",

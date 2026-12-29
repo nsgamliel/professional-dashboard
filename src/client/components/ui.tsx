@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useBlocker } from "react-router";
 import { ErrorToast } from "./ErrorToast";
 
 const BUTTONS = {
@@ -87,8 +88,8 @@ function returnFocus(opener: Element | null) {
 }
 
 /**
- * A modal dialog. Escape, Close and a click outside all close it, but ask first if anything
- * inside is marked data-unsaved.
+ * A modal dialog. Escape, Close, a click outside and the browser's Back button all close it, but
+ * ask first if anything inside is marked data-unsaved.
  */
 export function Dialog({
   title,
@@ -113,9 +114,30 @@ export function Dialog({
     };
   }, []);
 
+  const hasUnsaved = () => !!ref.current?.querySelector('[data-unsaved="true"]');
+  const mayDiscard = () => !hasUnsaved() || window.confirm("Discard what you typed?");
+
+  // Set once closing is agreed, so leaving the page doesn't ask a second time.
+  const closing = useRef(false);
+  const blocker = useBlocker(
+    // Only Back and Forward. Other navigation comes from finishing what the dialog is for.
+    ({ historyAction }) => historyAction === "POP" && !closing.current && !mayDiscard(),
+  );
+  useEffect(() => {
+    if (blocker.state === "blocked") blocker.reset();
+  }, [blocker]);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (ref.current?.querySelector('[data-unsaved="true"]')) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
   function close() {
-    const unsaved = ref.current!.querySelector('[data-unsaved="true"]');
-    if (!unsaved || window.confirm("Discard what you typed?")) onClose();
+    if (!mayDiscard()) return;
+    closing.current = true;
+    onClose();
   }
   function closeIfOutside(e: MouseEvent<HTMLDialogElement>) {
     const box = ref.current!.getBoundingClientRect();
@@ -134,6 +156,12 @@ export function Dialog({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      onKeyDown={(e) => {
+        // Handled here because browsers close a dialog on repeated Escapes whatever onCancel says.
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        close();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -264,6 +292,19 @@ export function EditableText({
   );
 }
 
+export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-court underline underline-offset-4 wrap-anywhere"
+    >
+      {children}
+    </a>
+  );
+}
+
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="rounded-xl border border-dashed border-line px-6 py-10">
@@ -286,20 +327,20 @@ export function Loaded<T>({
   return <p className="text-muted">Loading</p>;
 }
 
-function describeTime(at: string) {
+function describeTime(at: string, timeOnly: boolean) {
   const date = new Date(at);
   const today = new Date();
-  if (date.toDateString() === today.toDateString()) {
+  if (timeOnly || date.toDateString() === today.toDateString()) {
     return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
   const year = date.getFullYear() === today.getFullYear() ? undefined : "numeric";
   return date.toLocaleDateString([], { month: "short", day: "numeric", year });
 }
 
-export function When({ at }: { at: string }) {
+export function When({ at, timeOnly = false }: { at: string; timeOnly?: boolean }) {
   return (
     <time dateTime={at} title={new Date(at).toLocaleString()} className="whitespace-nowrap">
-      {describeTime(at)}
+      {describeTime(at, timeOnly)}
     </time>
   );
 }

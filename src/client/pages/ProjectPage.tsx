@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Link, Outlet, useParams } from "react-router";
+import { Link, Outlet, useOutletContext, useParams } from "react-router";
 import { type FeatureSummary, LABELS, type ProjectDetail, STATES } from "../../shared/model";
 import { useProject, useUpdateProject } from "../api";
 import { CourtLine } from "../components/Court";
-import { Button, Loaded } from "../components/ui";
+import { Tabs } from "../components/Tabs";
+import { Button, ExternalLink, Loaded } from "../components/ui";
+import { byPriority } from "../sorting";
 import { FeatureForm } from "./FeatureForm";
 import { ProjectForm } from "./ProjectForm";
 
@@ -38,33 +40,24 @@ function Project({ project }: { project: ProjectDetail }) {
           <Fact name="Status">{LABELS[project.status]}</Fact>
           {project.repoUrl && (
             <Fact name="Repo">
-              <a
-                href={project.repoUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-court underline underline-offset-4"
-              >
+              <ExternalLink href={project.repoUrl}>
                 {project.repoUrl.replace(/^https?:\/\/(www\.)?/, "")}
-              </a>
+              </ExternalLink>
             </Fact>
           )}
         </dl>
       </header>
-      <Board features={project.features} />
-      {project.archived.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-muted">
-            {project.archived.length} archived
-          </summary>
-          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {project.archived.map((f) => (
-              <li key={f.id}>
-                <FeatureCard feature={f} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <Tabs
+        label={project.name}
+        tabs={[
+          { to: `/projects/${project.id}/board`, label: "Board" },
+          {
+            to: `/projects/${project.id}/decisions`,
+            label: `Decisions ${project.decisions.length}`,
+          },
+          { to: `/projects/${project.id}/history`, label: "History" },
+        ]}
+      />
       {dialog === "edit" && (
         <ProjectForm
           project={project}
@@ -73,7 +66,7 @@ function Project({ project }: { project: ProjectDetail }) {
         />
       )}
       {dialog === "feature" && <FeatureForm project={project} onClose={close} />}
-      <Outlet />
+      <Outlet context={project} />
     </div>
   );
 }
@@ -87,39 +80,53 @@ function Fact({ name, children }: { name: string; children: React.ReactNode }) {
   );
 }
 
-function Board({ features }: { features: FeatureSummary[] }) {
+/** The project already loaded by the page around this one. */
+export const useCurrentProject = () => useOutletContext<ProjectDetail>();
+
+export function Board() {
+  const { features, archived } = useCurrentProject();
   return (
-    <div className="grid gap-x-4 gap-y-6 lg:auto-cols-[minmax(10rem,1fr)] lg:grid-flow-col lg:gap-x-3 lg:overflow-x-auto lg:pb-4">
-      {STATES.map((state) => {
-        const here = features.filter((f) => f.state === state).sort(byPriority);
-        // Newest first once finished, since that's what you'd come back to look at.
-        if (state === "done") here.sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
-        return (
-          <section
-            key={state}
-            aria-label={LABELS[state]}
-            className={`space-y-2 ${here.length === 0 ? "max-lg:hidden" : ""}`}
-          >
-            <h2 className="flex items-baseline gap-2 border-b-2 border-court pb-1.5">
-              {LABELS[state]} <span className="font-normal text-muted">{here.length}</span>
-            </h2>
-            <ul className="space-y-2">
-              {here.map((f) => (
-                <li key={f.id}>
-                  <FeatureCard feature={f} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+    <div className="space-y-6">
+      <div className="grid gap-x-4 gap-y-6 lg:auto-cols-[minmax(10rem,1fr)] lg:grid-flow-col lg:gap-x-3 lg:overflow-x-auto lg:pb-4">
+        {STATES.map((state) => {
+          const here = features.filter((f) => f.state === state).sort(byPriority);
+          // Newest first once finished, since that's what you'd come back to look at.
+          if (state === "done") here.sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+          return (
+            <section
+              key={state}
+              aria-label={LABELS[state]}
+              className={`space-y-2 ${here.length === 0 ? "max-lg:hidden" : ""}`}
+            >
+              <h2 className="flex items-baseline gap-2 border-b-2 border-court pb-1.5">
+                {LABELS[state]} <span className="font-normal text-muted">{here.length}</span>
+              </h2>
+              <ul className="space-y-2">
+                {here.map((f) => (
+                  <li key={f.id}>
+                    <FeatureCard feature={f} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      {archived.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-muted">{archived.length} archived</summary>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {archived.map((f) => (
+              <li key={f.id}>
+                <FeatureCard feature={f} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <Outlet />
     </div>
   );
-}
-
-const RANK = { high: 0, medium: 1, low: 2 };
-function byPriority(a: FeatureSummary, b: FeatureSummary) {
-  return RANK[a.priority] - RANK[b.priority] || a.number - b.number;
 }
 
 function FeatureCard({ feature: f }: { feature: FeatureSummary }) {
@@ -132,6 +139,7 @@ function FeatureCard({ feature: f }: { feature: FeatureSummary }) {
   return (
     <Link
       to={`features/${f.id}`}
+      state={{ fromList: true }}
       preventScrollReset
       className="block space-y-2 rounded-md border border-line bg-surface p-3 hover:border-court"
     >
