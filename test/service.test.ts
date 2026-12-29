@@ -21,8 +21,10 @@ const add = (as: Dashboard, projectId: number, input: Partial<FeatureInput> = {}
   as.createFeature(projectId, featureInput.parse({ title: "Thing", ...input }));
 const decide = (input: Partial<DecisionInput> = {}) =>
   decisionInput.parse({ title: "Use SQLite", decidedOn: "2026-01-02", ...input });
-const answer = (id: number, value: "approve" | "send_back", note?: string) =>
-  you.respond(id, respondInput.parse({ answer: value, note }));
+const answer = async (id: number, value: "approve" | "send_back", note?: string) => {
+  const { updatedAt: seen } = await you.feature(id);
+  return you.respond(id, respondInput.parse({ answer: value, note, seen }));
+};
 const history = async (id: number) =>
   (await you.feature(id)).history.map((e) => `${e.actor} ${e.text}`).toReversed();
 
@@ -121,10 +123,42 @@ describe("at the Mine level", () => {
     await expect(claude.updateFeature(f.id, { title: "Mine now" })).rejects.toThrow(NotAllowed);
     await expect(claude.addChecklistItem(f.id, "Extra")).rejects.toThrow(NotAllowed);
     await expect(claude.updateProject(projectId, { goal: "New" })).rejects.toThrow(NotAllowed);
+    await you.recordDecision(projectId, decide());
+    await expect(claude.linkDecision(f.id, 1)).rejects.toThrow(NotAllowed);
+    await expect(claude.recordDecision(projectId, decide({ supersedes: 1 }), f.id)).rejects.toThrow(
+      NotAllowed,
+    );
     expect((await claude.addNote(f.id, "An idea")).notes).toHaveLength(1);
     const s = await add(claude, projectId, { title: "Suggestion" });
     expect(await answer(s.id, "approve")).toMatchObject({ suggested: false, state: "idea" });
   });
+});
+
+describe("answers", () => {
+  it("can't come from Claude", async () => {
+    projectId = (await project("review")).id;
+    const f = await add(claude, projectId);
+    const input = respondInput.parse({ answer: "approve", seen: f.updatedAt });
+    await expect(claude.respond(f.id, input)).rejects.toThrow(/Only the user/);
+  });
+
+  it("only count for the version you saw", async () => {
+    projectId = (await project("review")).id;
+    const f = await add(you, projectId, { state: "checking" });
+    const { updatedAt: seen } = await claude.ask(f.id, "question", "Blue or green?");
+    const input = respondInput.parse({ answer: "approve", note: "Green", seen });
+    expect((await you.respond(f.id, input)).ask).toBeNull();
+    // Sending it twice must not also approve the work.
+    await expect(you.respond(f.id, input)).rejects.toThrow(/changed/);
+    expect((await you.feature(f.id)).state).toBe("checking");
+  });
+});
+
+it("leaves restoring archived features to you", async () => {
+  const f = await add(claude, (await project("autopilot")).id);
+  await claude.updateFeature(f.id, { archived: true });
+  await expect(claude.updateFeature(f.id, { archived: false })).rejects.toThrow(NotAllowed);
+  expect((await you.updateFeature(f.id, { archived: false })).archivedAt).toBeNull();
 });
 
 describe("AI levels", () => {

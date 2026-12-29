@@ -37,6 +37,9 @@ export class NotFound extends Error {}
 export class NotAllowed extends Error {}
 
 const now = () => new Date().toISOString();
+/** Always moves forward, so two quick changes never look like the same version. */
+const later = (before: string) =>
+  new Date(Math.max(Date.now(), Date.parse(before) + 1)).toISOString();
 const quote = (s: string) => `"${s}"`;
 
 const summaryColumns = {
@@ -250,6 +253,9 @@ export class Dashboard {
       }
       const reason = editing ? whyClaudeCannotEdit(before) : null;
       if (reason) throw new NotAllowed(reason);
+      if (archived === false && before.archivedAt) {
+        throw new NotAllowed("Only the user can restore an archived feature.");
+      }
       if (archived !== undefined && (levelOf(before) !== "autopilot" || before.suggested)) {
         throw new NotAllowed("Claude can only archive features on Autopilot.");
       }
@@ -342,8 +348,12 @@ export class Dashboard {
   }
 
   /** The user's quick answer to whatever the feature needs from them. */
-  async respond(id: number, { answer, note }: z.output<typeof respondInput>) {
+  async respond(id: number, { answer, note, seen }: z.output<typeof respondInput>) {
+    if (this.actor === "claude") throw new NotAllowed("Only the user can answer this.");
     const f = await this.summary(id);
+    if (f.updatedAt !== seen) {
+      throw new NotAllowed("This changed since you last saw it. Check it again, then answer.");
+    }
     const move = yourMove(f);
     const yes = answer === "approve";
     if (!move || !(yes ? move.approve : move.sendBack)) {
@@ -421,10 +431,15 @@ export class Dashboard {
     { supersedes, ...input }: z.output<typeof decisionInput>,
     featureId?: number,
   ) {
-    await this.projectRow(projectId);
+    const project = await this.projectRow(projectId);
+    if (this.actor === "claude" && project.aiLevel === "mine") {
+      throw new NotAllowed(
+        "This project is at the Mine level, so only the user records its decisions.",
+      );
+    }
     const old = supersedes ? await this.decisionByNumber(projectId, supersedes) : null;
     if (old?.supersededById) throw new NotAllowed(`Decision ${old.number} was already superseded.`);
-    if (featureId) await this.inProject(featureId, projectId);
+    const feature = featureId ? await this.inProject(featureId, projectId) : null;
 
     const [row] = await this.db
       .insert(t.decisions)
@@ -445,25 +460,38 @@ export class Dashboard {
               .where(eq(t.decisions.id, old.id)),
           ]
         : []),
-      ...(featureId ? this.link(featureId, decision.id) : []),
+      ...(feature
+        ? [
+            this.link(feature.id, decision.id),
+            this.db
+              .update(t.features)
+              .set({ noDecisions: false, updatedAt: later(feature.updatedAt) })
+              .where(eq(t.features.id, feature.id)),
+          ]
+        : []),
     ]);
     return decision;
   }
 
   async linkDecision(featureId: number, number: number) {
-    const f = await this.summary(featureId);
+    const f = await this.editable(featureId);
     const decision = await this.decisionByNumber(f.projectId, number);
-    await this.save(f, {}, [`linked decision ${number}`], this.link(featureId, decision.id));
+    await this.save(
+      f,
+      { noDecisions: false },
+      [`linked decision ${number}`],
+      [this.link(featureId, decision.id)],
+    );
     return this.feature(featureId);
   }
 
   // Helpers
 
   private link(featureId: number, decisionId: number) {
-    return [
-      this.db.insert(t.featureDecisions).values({ featureId, decisionId }).onConflictDoNothing(),
-      this.db.update(t.features).set({ noDecisions: false }).where(eq(t.features.id, featureId)),
-    ];
+    return this.db
+      .insert(t.featureDecisions)
+      .values({ featureId, decisionId })
+      .onConflictDoNothing();
   }
 
   private async projectRow(id: number): Promise<Project> {
@@ -479,8 +507,9 @@ export class Dashboard {
   }
 
   private async inProject(featureId: number, projectId: number) {
-    const f = await this.summary(featureId);
+    const f = await this.editable(featureId);
     if (f.projectId !== projectId) throw new NotFound("That feature is in a different project.");
+    return f;
   }
 
   private async editable(id: number): Promise<FeatureSummary> {
@@ -528,7 +557,7 @@ export class Dashboard {
     await this.batch([
       this.db
         .update(t.features)
-        .set({ ...set, updatedAt: now() })
+        .set({ ...set, updatedAt: later(f.updatedAt) })
         .where(eq(t.features.id, f.id)),
       ...extra,
       ...changes.map((text) => this.event(f.projectId, f.id, text)),

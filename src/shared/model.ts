@@ -7,7 +7,7 @@ export const PRIORITIES = ["high", "medium", "low"] as const;
 export const SIZES = ["small", "medium", "large"] as const;
 export const ACTORS = ["you", "claude"] as const;
 export const ASK_KINDS = ["question", "approval"] as const;
-export const DECISION_STATUSES = ["proposed", "accepted", "superseded"] as const;
+export const DECISION_STATUSES = ["accepted", "superseded"] as const;
 
 export type AiLevel = (typeof AI_LEVELS)[number];
 export type State = (typeof STATES)[number];
@@ -39,7 +39,6 @@ export const LABELS: Record<
   low: "Low",
   small: "Small",
   large: "Large",
-  proposed: "Proposed",
   accepted: "Accepted",
   superseded: "Superseded",
 };
@@ -105,11 +104,12 @@ export const checklistPatch = z.object({ text: title, done: z.boolean() }).parti
 export const respondInput = z.object({
   answer: z.enum(["approve", "send_back"]),
   note: longText.default(""),
+  /** The feature's updatedAt when you decided, so an answer can't land on something newer. */
+  seen: z.string(),
 });
 
 export const decisionInput = z.object({
   title,
-  status: z.enum(["proposed", "accepted"]).default("accepted"),
   summary: longText.default(""),
   url: link.default(""),
   decidedOn: day,
