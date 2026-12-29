@@ -1,0 +1,45 @@
+import { NavLink, Outlet } from "react-router";
+import { ErrorToast } from "./ErrorToast";
+
+const SECTIONS = [
+  { to: "/", label: "Home", ready: false },
+  { to: "/projects", label: "Projects", ready: true },
+  { to: "/applications", label: "Applications", ready: false },
+  { to: "/leetcode", label: "LeetCode", ready: false },
+  { to: "/networking", label: "Networking", ready: false },
+];
+
+export function Shell() {
+  return (
+    <div className="min-h-dvh sm:grid sm:grid-cols-[13rem_1fr]">
+      <nav
+        aria-label="Sections"
+        className="bg-court-deep text-white max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:overflow-x-auto sm:sticky sm:top-0 sm:h-dvh sm:px-3 sm:py-6"
+      >
+        <ul className="flex max-sm:px-2 sm:flex-col sm:gap-1">
+          {SECTIONS.map((s) => (
+            <li key={s.to}>
+              <NavLink
+                to={s.to}
+                end={s.to === "/"}
+                className={({ isActive }) =>
+                  `block whitespace-nowrap px-3 py-3 outline-offset-[-3px] focus-visible:outline-white sm:rounded-md sm:py-2 ${
+                    isActive
+                      ? "font-semibold max-sm:shadow-[inset_0_-3px_var(--ball)] sm:bg-white/15 sm:shadow-[inset_3px_0_var(--ball)]"
+                      : "hover:bg-white/10"
+                  } ${s.ready ? "" : "text-white/70"}`
+                }
+              >
+                {s.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <main className="min-w-0 px-4 py-6 sm:px-8 sm:py-8">
+        <Outlet />
+      </main>
+      <ErrorToast />
+    </div>
+  );
+}
