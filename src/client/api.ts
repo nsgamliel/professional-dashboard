@@ -1,0 +1,101 @@
+import {
+  MutationCache,
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import type {
+  FeatureDetail,
+  FeatureInput,
+  FeaturePatch,
+  FeatureSummary,
+  Project,
+  ProjectDetail,
+  ProjectInput,
+  ProjectPatch,
+  RespondInput,
+} from "../shared/model";
+import { showError } from "./components/ErrorToast";
+
+async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Can't reach the dashboard. Check that it's still running.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(
+      (data as { error?: string } | null)?.error ?? `The server answered ${res.status}.`,
+    );
+  }
+  return data as T;
+}
+
+export const queryClient = new QueryClient({
+  // Claude can change things at any moment, so the page keeps checking.
+  // "always" because the server can be on this computer, reachable without Wi-Fi.
+  defaultOptions: {
+    queries: { refetchInterval: 4000, retry: 1, networkMode: "always" },
+    mutations: { networkMode: "always" },
+  },
+  mutationCache: new MutationCache({ onError: (error) => showError(error.message) }),
+});
+
+export const useProjects = () =>
+  useQuery({ queryKey: ["projects"], queryFn: () => request<Project[]>("/projects") });
+export const useProject = (id: number) =>
+  useQuery({
+    queryKey: ["projects", id],
+    queryFn: () => request<ProjectDetail>(`/projects/${id}`),
+  });
+export const useFeatures = () =>
+  useQuery({ queryKey: ["features"], queryFn: () => request<FeatureSummary[]>("/features") });
+export const useFeature = (id: number) =>
+  useQuery({
+    queryKey: ["features", id],
+    queryFn: () => request<FeatureDetail>(`/features/${id}`),
+  });
+
+/** Any change can affect several views, so all of them refresh afterwards. */
+function useChange<Input, Output>(change: (input: Input) => Promise<Output>) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: change, onSuccess: () => client.invalidateQueries() });
+}
+
+export const useCreateProject = () =>
+  useChange((input: ProjectInput) => request<Project>("/projects", "POST", input));
+export const useUpdateProject = (id: number) =>
+  useChange((patch: ProjectPatch) => request<Project>(`/projects/${id}`, "PATCH", patch));
+export const useCreateFeature = (projectId: number) =>
+  useChange((input: FeatureInput) =>
+    request<FeatureDetail>(`/projects/${projectId}/features`, "POST", input),
+  );
+export const useUpdateFeature = (id: number) =>
+  useChange((patch: FeaturePatch) => request<FeatureDetail>(`/features/${id}`, "PATCH", patch));
+export const useRespond = (id: number) =>
+  useChange((input: RespondInput) =>
+    request<FeatureDetail>(`/features/${id}/respond`, "POST", input),
+  );
+export const useAddNote = (id: number) =>
+  useChange((body: string) => request<FeatureDetail>(`/features/${id}/notes`, "POST", { body }));
+export const useAddChecklistItem = (id: number) =>
+  useChange((text: string) =>
+    request<FeatureDetail>(`/features/${id}/checklist`, "POST", { text }),
+  );
+export const useUpdateChecklistItem = () =>
+  useChange(({ id, ...patch }: { id: number; done?: boolean; text?: string }) =>
+    request<FeatureDetail>(`/checklist/${id}`, "PATCH", patch),
+  );
+export const useRemoveChecklistItem = () =>
+  useChange((id: number) => request<FeatureDetail>(`/checklist/${id}`, "DELETE"));
+export const useLinkDecision = (featureId: number) =>
+  useChange((number: number) =>
+    request<FeatureDetail>(`/features/${featureId}/decisions/${number}`, "PUT"),
+  );

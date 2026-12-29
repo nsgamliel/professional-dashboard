@@ -14,7 +14,10 @@ const migrate = spawnSync(
 );
 if (migrate.status !== 0) process.exit(migrate.status ?? 1);
 
-const server = spawn("npx", ["vite", "--port", process.env.E2E_PORT ?? "5190"], {
+// The lock stops two servers sharing files. This one has its own database and cache,
+// so it can run while the real dashboard is open.
+const args = ["vite", "--bypass-lock", "--port", process.env.E2E_PORT ?? "5190"];
+const server = spawn("npx", args, {
   stdio: "inherit",
   env,
 });

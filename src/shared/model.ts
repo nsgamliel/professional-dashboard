@@ -220,5 +220,6 @@ export interface FeatureDetail extends FeatureSummary {
 }
 export interface ProjectDetail extends Project {
   features: FeatureSummary[];
+  archived: FeatureSummary[];
   decisions: DecisionWithFeatures[];
 }
