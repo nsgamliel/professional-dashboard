@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, Outlet, useOutletContext, useParams } from "react-router";
 import { type FeatureSummary, LABELS, type ProjectDetail, STATES } from "../../shared/model";
 import { useProject, useUpdateProject } from "../api";
-import { CourtLine } from "../components/Court";
+import { CourtName } from "../components/Court";
 import { Tabs } from "../components/Tabs";
 import { Button, ExternalLink, Loaded } from "../components/ui";
 import { byPriority } from "../sorting";
@@ -146,7 +146,7 @@ function FeatureCard({ feature: f }: { feature: FeatureSummary }) {
       <span className="block leading-snug font-medium wrap-anywhere">
         <span className="text-muted">{f.number}</span> {f.title}
       </span>
-      {f.state !== "done" && <CourtLine feature={f} />}
+      {f.state !== "done" && <CourtName feature={f} />}
       {details.length > 0 && <span className="block text-sm text-muted">{details.join(", ")}</span>}
     </Link>
   );

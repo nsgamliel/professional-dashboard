@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import type { FeatureDetail } from "../../shared/model";
-import { courtOf, passesPlanning, yourMove } from "../../shared/rules";
+import { courtHelp, courtOf, passesPlanning, yourMove } from "../../shared/rules";
 import {
   useAddChecklistItem,
   useAddNote,
@@ -14,6 +14,7 @@ import {
   useUpdateFeature,
 } from "../api";
 import { CourtMark } from "../components/Court";
+import { Hint } from "../components/Hint";
 import {
   Button,
   Dialog,
@@ -158,12 +159,13 @@ function YourMove({ feature: f }: { feature: FeatureDetail }) {
 
   return (
     <section className="space-y-3 rounded-xl bg-page p-4" aria-label="Whose court">
-      <div className="flex items-center gap-3">
+      <div className="relative flex items-center gap-3">
         <CourtMark court={court} className="w-12" />
         <p className="text-lg font-semibold">
           {move?.text ??
             (f.archivedAt ? "Archived" : court === "claude" ? "In Claude's court" : "Done")}
         </p>
+        <Hint label="How to change this">{courtHelp(f)}</Hint>
       </div>
       {f.ask && <p className="whitespace-pre-wrap wrap-anywhere">{f.ask}</p>}
       {/* Stays while there's something in it, even if the feature moves on in the meantime. */}

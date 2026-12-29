@@ -33,3 +33,16 @@ export function CourtLine({ feature }: { feature: FeatureSummary }) {
     </span>
   );
 }
+
+/** Just who has it, for tickets on a board. */
+export function CourtName({ feature }: { feature: FeatureSummary }) {
+  const court = courtOf(feature);
+  return (
+    <span className="flex items-center gap-2 text-sm">
+      <CourtMark court={court} />
+      <span className={court === "you" ? "font-semibold" : "text-muted"}>
+        {court === "you" ? "You" : court === "claude" ? "Claude" : "Archived"}
+      </span>
+    </span>
+  );
+}
