@@ -51,12 +51,38 @@ test("signed in, the page works under its strict rules", async ({ page, context 
   expect(problems).toEqual([]);
 });
 
-test("a page left open says when you're signed out", async ({ page, context }) => {
+test("a page left open hides its data once you're signed out, and brings it back", async ({
+  page,
+  context,
+}) => {
   await signIn(context);
+  await page.goto("/home/today");
+  const box = page.getByPlaceholder("Add something, or search for a feature");
+  await box.fill("Half-typed");
+  await context.clearCookies();
+  await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(box).toBeHidden();
+  await signIn(context);
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  await expect(box).toHaveValue("Half-typed");
+});
+
+// Last, because it ends the session the other tests use.
+test("Back shows nothing after signing out", async ({ page, context }) => {
+  test.skip(test.info().project.name !== "phone", "Runs once, after everything else.");
+  await signIn(context);
+  await page.goto("/home/today");
   await page.goto("/projects");
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
-  await context.clearCookies();
-  await expect(page.getByText("You're signed out.")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Sign out everywhere" }).click();
+  await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toHaveCount(0);
+  // Signed out on the server too, not only in this browser.
   await signIn(context);
-  await expect(page.getByText("You're signed out.")).toBeHidden({ timeout: 15_000 });
+  await page.goto("/projects");
+  await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible();
 });

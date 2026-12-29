@@ -32,8 +32,10 @@ app.use(async (c, next) => {
   await next();
   // Development needs inline scripts, which this forbids.
   if (c.env.LOCAL !== "true") c.header("Content-Security-Policy", CONTENT_POLICY);
-  // Nothing about you, or about being signed in or out, stays in a browser's cache.
-  if (c.res.status >= 400 || /^\/(api|auth)\//.test(c.req.path)) {
+  // Nothing about you stays in a browser's cache. For the page itself, this also stops Back from
+  // showing it again after signing out. Its scripts and styles hold no data, so they can be kept.
+  const isPage = c.res.headers.get("Content-Type")?.startsWith("text/html");
+  if (isPage || c.res.status >= 400 || /^\/(api|auth)\//.test(c.req.path)) {
     c.header("Cache-Control", "no-store");
   }
 });

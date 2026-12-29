@@ -13,7 +13,9 @@ const live = {
   GITHUB_CLIENT_ID: "client-id",
   GITHUB_CLIENT_SECRET: "client-secret",
   GITHUB_USER_ID: String(OWNER),
-  ASSETS: { fetch: async () => new Response("the page") } as unknown as Fetcher,
+  ASSETS: {
+    fetch: async () => new Response("the page", { headers: { "Content-Type": "text/html" } }),
+  } as unknown as Fetcher,
 };
 
 const visit = (path: string, init: RequestInit = {}, bindings: Env = live) =>
@@ -119,6 +121,14 @@ describe("without signing in", () => {
     expect(await res.text()).not.toContain("the page");
   });
 
+  it("refuses every method, for data and for the page", async () => {
+    for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND"]) {
+      for (const path of ["/api/projects", "/api/projects/1", "/api/list/order", "/home/today"]) {
+        expect((await visit(path, { method })).status, `${method} ${path}`).toBe(401);
+      }
+    }
+  });
+
   it("offers the sign-in instead of the page", async () => {
     expect(await (await visit("/")).text()).toContain("Sign in with GitHub");
   });
@@ -144,6 +154,8 @@ describe("signing in", () => {
     expect(to.searchParams.get("code_challenge")).toBe(await sha256(verifier!));
     expect(to.href).not.toContain(verifier);
     expect(to.href).not.toContain("client-secret");
+    expect(to.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(cookies(res)[ATTEMPT]).toContain("Max-Age=600");
   });
 
   it("lets the owner in, and opens both the page and the API", async () => {
@@ -152,10 +164,13 @@ describe("signing in", () => {
     expect(res.headers.get("Location")).toBe("/");
     const exchange = github.mock.calls[0]![1].body as URLSearchParams;
     expect(exchange.get("code")).toBe("the-code");
+    expect(exchange.get("redirect_uri")).toBe(`${site}/auth/callback`);
     expect(exchange.get("code_verifier")).toBe(attempt.split(".")[1]);
 
     const session = `${SESSION}=${value(cookies(res)[SESSION])}`;
-    expect(await (await visit("/home/today", withCookie(session))).text()).toBe("the page");
+    const page = await visit("/home/today", withCookie(session));
+    expect(await page.text()).toBe("the page");
+    expect(page.headers.get("Cache-Control")).toBe("no-store");
     const projects = await visit("/api/projects", withCookie(session));
     expect(projects.status).toBe(200);
     expect(projects.headers.get("Cache-Control")).toBe("no-store");
@@ -310,6 +325,7 @@ describe("a session", () => {
     const [phone, laptop] = [await signIn(), await signIn()];
     const res = await visit("/auth/logout", { method: "POST", headers: { Cookie: laptop } });
     expect(res.status).toBe(303);
+    expect(cookies(res)[SESSION]).toContain("Max-Age=0");
     for (const session of [phone, laptop]) {
       expect((await visit("/api/projects", withCookie(session))).status).toBe(401);
     }
@@ -318,11 +334,11 @@ describe("a session", () => {
   it("can't be used by another website", async () => {
     const session = await signIn();
     for (const path of ["/api/projects", "/auth/logout"]) {
-      const res = await visit(path, {
-        method: "POST",
-        headers: { Cookie: session, Origin: "https://evil.example" },
-      });
-      expect(res.status).toBe(403);
+      // Browsers send "null" for some hidden sources, such as a sandboxed frame.
+      for (const Origin of ["https://evil.example", "null"]) {
+        const res = await visit(path, { method: "POST", headers: { Cookie: session, Origin } });
+        expect(res.status).toBe(403);
+      }
     }
     expect((await visit("/api/projects", withCookie(session))).status).toBe(200);
   });
