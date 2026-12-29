@@ -4,9 +4,9 @@ import { useIsUnreachable } from "../api";
 export function UnreachableNotice({ className }: { className: string }) {
   const unreachable = useIsUnreachable();
   return (
-    <div role="status">
+    <div role="status" className={`sticky z-5 ${className}`}>
       {unreachable && (
-        <p className={`rounded-lg border border-alert px-4 py-3 ${className}`}>
+        <p className="border-b border-alert bg-surface px-4 py-3">
           <span className="font-semibold">Can't reach the dashboard.</span> Changes won't save until
           it's running again.
         </p>

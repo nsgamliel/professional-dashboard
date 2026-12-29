@@ -28,7 +28,9 @@ test("warns when the dashboard can't be reached, and recovers", async ({ page, r
   await expect(dialog.getByRole("heading", { name: "Checklist" })).toBeVisible();
 
   await page.route("**/api/**", (route) => route.abort());
+  await dialog.getByRole("heading", { name: "History" }).scrollIntoViewIfNeeded();
   await expect(dialog.getByRole("status")).toContainText("Can't reach", { timeout: 12_000 });
+  await expect(dialog.getByRole("status")).toBeInViewport();
   const box = dialog.getByRole("textbox", { name: "Checklist item" });
   await box.fill("Keep this");
   await box.press("Enter");
@@ -56,4 +58,36 @@ test("saves without an internet connection, since the server is on this computer
   await expect(page.getByRole("heading", { name: "Made offline" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Made offline" })).toBeVisible();
+});
+
+test("notices a change made while the page was first loading", async ({ page, request }) => {
+  const project = await (await request.post("/api/projects", { data: { name: "Before" } })).json();
+  let first = true;
+  await page.route(`**/api/projects/${project.id}`, async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    // Read now, answer late, with a change in between.
+    const response = await route.fetch();
+    await request.patch(`/api/projects/${project.id}`, { data: { name: "After" } });
+    await new Promise((done) => setTimeout(done, 6000));
+    await route.fulfill({ response }).catch(() => {});
+  });
+  await page.goto(`/projects/${project.id}`);
+  await expect(page.getByRole("heading", { name: "After" })).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(4000);
+  await expect(page.getByRole("heading", { name: "After" })).toBeVisible();
+});
+
+test("keeps the warning up when the dashboard was never reached", async ({ page }) => {
+  await page.route("**/api/**", (route) => route.abort());
+  await page.goto("/projects");
+  const notice = page.getByRole("status");
+  await expect(notice).toContainText("Can't reach", { timeout: 12_000 });
+  const blinks = await notice.evaluate(async (el) => {
+    let count = 0;
+    new MutationObserver(() => count++).observe(el, { childList: true });
+    await new Promise((done) => setTimeout(done, 9000));
+    return count;
+  });
+  expect(blinks).toBe(0);
 });

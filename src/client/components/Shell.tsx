@@ -41,10 +41,12 @@ export function Shell() {
         </ul>
         <ThemeSwitch />
       </nav>
-      <main className="min-w-0 px-4 py-6 sm:px-8 sm:py-8">
-        <UnreachableNotice className="mb-6" />
-        <Outlet />
-      </main>
+      <div className="min-w-0">
+        <UnreachableNotice className="top-0 max-sm:top-11" />
+        <main className="px-4 py-6 sm:px-8 sm:py-8">
+          <Outlet />
+        </main>
+      </div>
       <ErrorToast />
     </div>
   );

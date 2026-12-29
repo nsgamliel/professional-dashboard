@@ -1,5 +1,6 @@
 import {
   MutationCache,
+  type Query,
   QueryClient,
   useMutation,
   useQuery,
@@ -74,11 +75,18 @@ export function useWatchForChanges() {
   const { data: latest } = useLatestChange();
   useEffect(() => {
     if (latest === undefined) return;
-    void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "latest-change" });
+    const filters = { predicate: (q: Query) => q.queryKey[0] !== "latest-change" };
+    // A first load already on its way may have read the data before this change. Without
+    // cancelling, its answer would be taken as up to date.
+    void client.cancelQueries(filters).then(() => client.invalidateQueries(filters));
   }, [client, latest]);
 }
 
-export const useIsUnreachable = () => useLatestChange().isError;
+/** Compares times because isError turns off briefly during each new attempt. */
+export function useIsUnreachable() {
+  const { errorUpdatedAt, dataUpdatedAt } = useLatestChange();
+  return errorUpdatedAt > dataUpdatedAt;
+}
 
 export const useProjects = () =>
   useQuery({ queryKey: ["projects"], queryFn: () => request<Project[]>("/projects") });
