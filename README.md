@@ -44,4 +44,4 @@ This runs the type checks, linting, tests, build and browser tests, the same as 
 - [How AI is used](docs/ai-workflow.md): the agent pattern and its limits
 - [Decisions](docs/decisions/): why it is built this way
 
-Built with React, TypeScript, Hono, Drizzle and Cloudflare Workers.
+Built with React for the pages, TypeScript for catching mistakes before the code runs, Hono for handling requests to the server, Drizzle for reading and updating the database, and Cloudflare Workers for running it online.
