@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
-import { Outlet } from "react-router";
+import { Link, Outlet } from "react-router";
 import { dayAfter, groupItems } from "../../shared/hitList";
 import type { ListItem } from "../../shared/model";
-import { useHitList, useUpdateListItem } from "../api";
+import { useFeatures, useHitList, useUpdateListItem } from "../api";
+import { ActivityList } from "../components/ActivityList";
 import { AddItem } from "../components/AddItem";
 import { DayList } from "../components/DayList";
+import { FeatureToAdd } from "../components/FeatureToAdd";
 import { ListRow } from "../components/ListRow";
 import { Tabs } from "../components/Tabs";
 import { Button, Empty, Loaded, When } from "../components/ui";
+import { yourCourt } from "../filters";
 import { longDate, useToday } from "../today";
 
 export function HomeLayout() {
@@ -57,8 +60,42 @@ export function Today() {
           );
         }}
       </Loaded>
+      <InYourCourt today={today} />
+      <section aria-label="Recent project activity" className="space-y-4 pt-4">
+        <h2 className="text-xl">Recent project activity</h2>
+        <ActivityList latest={8} />
+        <Link to="/projects/activity" className="text-court underline-offset-4 hover:underline">
+          See all activity
+        </Link>
+      </section>
       <Outlet />
     </>
+  );
+}
+
+function InYourCourt({ today }: { today: string }) {
+  const list = useHitList(today);
+  return (
+    <section aria-label="In your court" className="space-y-3 pt-4">
+      <h2 className="text-xl">In your court</h2>
+      <Loaded query={useFeatures()}>
+        {(all) => {
+          const { waiting, checking, rest } = yourCourt(all);
+          const yours = [...waiting, ...checking, ...rest];
+          return yours.length === 0 ? (
+            <p className="text-muted">Nothing is waiting on you.</p>
+          ) : (
+            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+              {yours.map((f) => (
+                <li key={f.id}>
+                  <FeatureToAdd feature={f} list={list.data} day={today} today={today} />
+                </li>
+              ))}
+            </ul>
+          );
+        }}
+      </Loaded>
+    </section>
   );
 }
 

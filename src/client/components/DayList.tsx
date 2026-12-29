@@ -120,6 +120,7 @@ export function DayList({ day, items }: { day: string; items: ListItem[] }) {
       collisionDetection={underPointer}
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       accessibility={{ announcements }}
+      autoScroll={{ threshold: { x: 0, y: 0.1 } }}
       onDragStart={({ active: a }) => {
         drags.current++;
         setActive(Number(a.id));

@@ -54,7 +54,7 @@ One short record per significant decision, kept in the project's repo. Every fea
   - "Left from last time", at the top, has what's left from your last list.
   - "Still open", at the bottom, has everything older and anything you chose to leave for later, longest-waiting first.
 - Claude can't change the hit list.
-- Below Today: what is in your court, the job search summary (only while a search is active), and recent project activity.
+- Below Today: what is in your court, ready to add to the list, the job search summary (only while a search is active), and recent project activity.
 
 ## Applications
 
