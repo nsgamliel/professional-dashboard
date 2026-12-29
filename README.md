@@ -38,6 +38,10 @@ npm run check
 
 This runs the type checks, linting, tests, build and browser tests, the same as CI.
 
+## Deploy
+
+Merging to `main` updates the live site on Cloudflare once the checks pass. The live site needs a [sign-in](docs/architecture.md#signing-in), and refuses everyone until its login settings are saved in Cloudflare.
+
 ## Learn more
 
 - [Plan](docs/plan.md): what it does and the build order
