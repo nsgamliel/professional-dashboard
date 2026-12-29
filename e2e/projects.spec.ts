@@ -58,3 +58,84 @@ test("explains when something can't be saved", async ({ page }) => {
   await expect(page.getByRole("alert").first()).toContainText("That isn't allowed right now.");
   await expect(page.getByLabel("Name")).toHaveValue("Will fail");
 });
+
+test.describe("while Claude is changing things too", () => {
+  let feature: { id: number; projectId: number };
+  const api = "/api";
+
+  test.beforeEach(async ({ page, request }) => {
+    const project = await (
+      await request.post(`${api}/projects`, { data: { name: "Shared", goal: "Old goal" } })
+    ).json();
+    feature = await (
+      await request.post(`${api}/projects/${project.id}/features`, {
+        data: { title: "Together", state: "checking", description: "First version" },
+      })
+    ).json();
+    await page.goto(`/projects/${project.id}`);
+  });
+
+  test("keeps a note you're writing, and asks before discarding it", async ({ page, request }) => {
+    const card = page.getByRole("link", { name: /Together/ });
+    await card.focus();
+    await page.keyboard.press("Enter");
+    const note = page.getByRole("textbox", { name: "Note for Claude" });
+    await note.fill("Half a thought");
+    await request.patch(`${api}/features/${feature.id}`, { data: { state: "idea" } });
+    await expect(page.getByText("Decide if it's worth planning").last()).toBeVisible();
+    await expect(note).toHaveValue("Half a thought");
+
+    page.once("dialog", (d) => d.dismiss());
+    await page.keyboard.press("Escape");
+    await expect(note).toHaveValue("Half a thought");
+    page.once("dialog", (d) => d.accept());
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(card).toBeFocused();
+  });
+
+  test("shows a newer version before you replace it", async ({ page, request }) => {
+    await page.getByRole("link", { name: /Together/ }).click();
+    await page.getByRole("button", { name: "Edit Description" }).click();
+    await page.getByRole("textbox", { name: "Description" }).fill("Mine");
+    await request.patch(`${api}/features/${feature.id}`, { data: { description: "Newer" } });
+    await expect(page.getByText("This changed while you were editing.")).toBeVisible();
+    await page.getByRole("button", { name: "Replace with mine" }).click();
+    await expect(page.getByRole("dialog").getByText("Mine", { exact: true })).toBeVisible();
+  });
+
+  test("editing a project leaves newer changes to other fields alone", async ({
+    page,
+    request,
+  }) => {
+    await page.getByRole("button", { name: "Edit project" }).click();
+    await request.patch(`${api}/projects/${feature.projectId}`, { data: { goal: "New goal" } });
+    await page.getByLabel("Name").fill("Renamed");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("heading", { name: "Renamed" })).toBeVisible();
+    await expect(page.getByText("New goal")).toBeVisible();
+  });
+
+  test("checklist items can be typed one after another", async ({ page }) => {
+    await page.getByRole("link", { name: /Together/ }).click();
+    await page.route("**/checklist", async (route) => {
+      await new Promise((done) => setTimeout(done, 300));
+      await route.continue();
+    });
+    const box = page.getByRole("textbox", { name: "Checklist item" });
+    await box.fill("One");
+    await box.press("Enter");
+    await box.pressSequentially("Two");
+    await expect(page.getByRole("checkbox", { name: "One" })).toBeVisible();
+    await expect(box).toHaveValue("Two");
+  });
+
+  test("archived features can be found again", async ({ page }) => {
+    await page.getByRole("link", { name: /Together/ }).click();
+    await page.getByRole("button", { name: "Archive this feature" }).click();
+    await expect(page.getByRole("button", { name: "Restore this feature" })).toBeVisible();
+    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByText("1 archived").click();
+    await expect(page.getByRole("link", { name: /Together/ })).toBeVisible();
+  });
+});

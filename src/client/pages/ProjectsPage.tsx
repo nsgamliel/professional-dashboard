@@ -47,7 +47,7 @@ export function ProjectsPage() {
                         <ProjectRow
                           key={p.id}
                           project={p}
-                          features={(features.data ?? []).filter((f) => f.projectId === p.id)}
+                          features={features.data?.filter((f) => f.projectId === p.id)}
                         />
                       ))}
                     </ul>
@@ -68,7 +68,15 @@ export function ProjectsPage() {
   );
 }
 
-function ProjectRow({ project, features }: { project: Project; features: FeatureSummary[] }) {
+function ProjectRow({
+  project,
+  features: loaded,
+}: {
+  project: Project;
+  /** Undefined until they load. */
+  features: FeatureSummary[] | undefined;
+}) {
+  const features = loaded ?? [];
   const yours = features.filter((f) => courtOf(f) === "you").length;
   const counts = STATES.map((state) => ({
     state,
@@ -91,9 +99,11 @@ function ProjectRow({ project, features }: { project: Project; features: Feature
         <span className="space-y-1.5">
           <Progress counts={counts} total={features.length} />
           <span className="block text-sm text-muted">
-            {counts.length === 0
-              ? "No features yet"
-              : counts.map((c) => `${c.count} ${LABELS[c.state].toLowerCase()}`).join(", ")}
+            {!loaded
+              ? "Features haven't loaded"
+              : counts.length === 0
+                ? "No features yet"
+                : counts.map((c) => `${c.count} ${LABELS[c.state].toLowerCase()}`).join(", ")}
           </span>
         </span>
         <span className="flex items-center gap-2 text-sm">

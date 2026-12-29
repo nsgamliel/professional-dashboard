@@ -51,6 +51,20 @@ function Project({ project }: { project: ProjectDetail }) {
         </dl>
       </header>
       <Board features={project.features} />
+      {project.archived.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-muted">
+            {project.archived.length} archived
+          </summary>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {project.archived.map((f) => (
+              <li key={f.id}>
+                <FeatureCard feature={f} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {dialog === "edit" && (
         <ProjectForm
           project={project}

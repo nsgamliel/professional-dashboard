@@ -24,6 +24,7 @@ export function FeatureForm({ project, onClose }: { project: ProjectDetail; onCl
     <Dialog title="New feature" onClose={onClose}>
       <form
         className="space-y-4"
+        data-unsaved={!!(form.title || form.description || form.doneWhen)}
         onSubmit={(e) => {
           e.preventDefault();
           create.mutate(form, {

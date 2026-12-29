@@ -40,7 +40,11 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
 
 export const queryClient = new QueryClient({
   // Claude can change things at any moment, so the page keeps checking.
-  defaultOptions: { queries: { refetchInterval: 4000, retry: 1 } },
+  // "always" because the server can be on this computer, reachable without Wi-Fi.
+  defaultOptions: {
+    queries: { refetchInterval: 4000, retry: 1, networkMode: "always" },
+    mutations: { networkMode: "always" },
+  },
   mutationCache: new MutationCache({ onError: (error) => showError(error.message) }),
 });
 

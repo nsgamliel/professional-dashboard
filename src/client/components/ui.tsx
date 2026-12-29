@@ -1,6 +1,7 @@
 import {
   type ButtonHTMLAttributes,
   type ComponentProps,
+  type MouseEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -77,7 +78,18 @@ export function Select<T extends string>({
   );
 }
 
-/** A modal dialog. Escape and a click outside both close it. */
+function returnFocus(opener: Element | null) {
+  if (!(opener instanceof HTMLElement)) return;
+  if (opener.isConnected) return opener.focus();
+  // A feature's card is rebuilt when it changes column, so look for the new one.
+  const href = opener.getAttribute("href");
+  if (href) document.querySelector<HTMLElement>(`a[href="${CSS.escape(href)}"]`)?.focus();
+}
+
+/**
+ * A modal dialog. Escape, Close and a click outside all close it, but ask first if anything
+ * inside is marked data-unsaved.
+ */
 export function Dialog({
   title,
   onClose,
@@ -93,9 +105,28 @@ export function Dialog({
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current!;
+    const opener = document.activeElement;
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      returnFocus(opener);
+    };
   }, []);
+
+  function close() {
+    const unsaved = ref.current!.querySelector('[data-unsaved="true"]');
+    if (!unsaved || window.confirm("Discard what you typed?")) onClose();
+  }
+  function closeIfOutside(e: MouseEvent<HTMLDialogElement>) {
+    const box = ref.current!.getBoundingClientRect();
+    const inside =
+      e.clientX >= box.left &&
+      e.clientX <= box.right &&
+      e.clientY >= box.top &&
+      e.clientY <= box.bottom;
+    if (e.target === ref.current && !inside) close();
+  }
+
   const shape = side
     ? "panel ml-auto h-dvh max-h-none w-full max-w-xl"
     : "m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl max-h-[90dvh]";
@@ -105,11 +136,9 @@ export function Dialog({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        close();
       }}
-      onMouseDown={(e) => {
-        if (e.target === ref.current) onClose();
-      }}
+      onMouseDown={closeIfOutside}
       className={`overflow-y-auto bg-surface text-ink backdrop:bg-court-deep/50 ${shape}`}
     >
       <div className="space-y-6 p-5 sm:p-7">
@@ -117,7 +146,7 @@ export function Dialog({
           <h2 id={titleId} className="text-xl wrap-anywhere">
             {title}
           </h2>
-          <Button look="quiet" onClick={onClose}>
+          <Button look="quiet" onClick={close}>
             Close
           </Button>
         </div>
@@ -147,6 +176,9 @@ export function EditableText({
   display?: ReactNode;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  // The text when editing began, to notice if Claude changes it in the meantime.
+  const [original, setOriginal] = useState(value);
+  const conflict = draft !== null && value !== original && value !== draft;
   const [saving, setSaving] = useState(false);
 
   async function save() {
@@ -170,7 +202,10 @@ export function EditableText({
             look="quiet"
             className="text-sm"
             aria-label={`Edit ${label}`}
-            onClick={() => setDraft(value)}
+            onClick={() => {
+              setOriginal(value);
+              setDraft(value);
+            }}
           >
             {value ? "Edit" : "Add"}
           </Button>
@@ -185,6 +220,7 @@ export function EditableText({
       ) : (
         <form
           className="space-y-2"
+          data-unsaved={draft !== original}
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -196,6 +232,7 @@ export function EditableText({
               autoFocus
               rows={5}
               value={draft}
+              readOnly={saving}
               onChange={(e) => setDraft(e.target.value)}
               className={inputClass}
             />
@@ -204,13 +241,20 @@ export function EditableText({
               aria-label={label}
               autoFocus
               value={draft}
+              readOnly={saving}
               onChange={(e) => setDraft(e.target.value)}
               className={inputClass}
             />
           )}
+          {conflict && (
+            <div role="status" className="space-y-1 rounded-md bg-page p-3">
+              <p className="font-medium">This changed while you were editing. It now says:</p>
+              <p className="whitespace-pre-wrap wrap-anywhere">{value || "Nothing"}</p>
+            </div>
+          )}
           <div className="flex gap-2">
             <Button look="primary" type="submit" disabled={saving}>
-              Save
+              {conflict ? "Replace with mine" : "Save"}
             </Button>
             <Button onClick={() => setDraft(null)}>Cancel</Button>
           </div>

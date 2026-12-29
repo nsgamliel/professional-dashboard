@@ -81,7 +81,7 @@ export class Dashboard {
   async project(id: number): Promise<ProjectDetail> {
     const project = await this.projectRow(id);
     const [features, decisions, links] = await Promise.all([
-      this.features(and(eq(t.features.projectId, id), isNull(t.features.archivedAt))),
+      this.features(eq(t.features.projectId, id)),
       this.db
         .select()
         .from(t.decisions)
@@ -101,7 +101,8 @@ export class Dashboard {
     ]);
     return {
       ...project,
-      features,
+      features: features.filter((f) => !f.archivedAt),
+      archived: features.filter((f) => f.archivedAt),
       decisions: decisions.map((d) => ({
         ...d,
         features: links

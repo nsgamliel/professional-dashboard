@@ -52,7 +52,7 @@ function Feature({ feature: f }: { feature: FeatureDetail }) {
   const shown = { ...f, ...(update.isPending ? update.variables : {}) };
   return (
     <>
-      <YourMove key={`${f.state} ${f.ask}`} feature={f} />
+      <YourMove feature={f} />
       <div className="grid grid-cols-2 gap-4">
         <Field label="State">
           <Select
@@ -145,7 +145,7 @@ function YourMove({ feature: f }: { feature: FeatureDetail }) {
   const court = courtOf(f);
   const move = yourMove(f);
   const answer = (value: "approve" | "send_back") =>
-    respond.mutate({ answer: value, note, seen: f.updatedAt });
+    respond.mutate({ answer: value, note, seen: f.updatedAt }, { onSuccess: () => setNote("") });
   const needsNote = (value: "approve" | "send_back") =>
     respond.isPending || (!!move?.noteFor.includes(value) && !note.trim());
 
@@ -171,6 +171,8 @@ function YourMove({ feature: f }: { feature: FeatureDetail }) {
                   : "Note for Claude (optional)"
             }
             rows={2}
+            data-unsaved={!!note.trim()}
+            readOnly={respond.isPending}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className={inputClass}
@@ -316,10 +318,20 @@ function AddBox({
   onAdd: (text: string) => Promise<unknown>;
 }) {
   const [text, setText] = useState("");
-  const [saving, setSaving] = useState(false);
+
+  function submit() {
+    // Clears right away, so the next one can be typed while this saves.
+    setText("");
+    onAdd(text).catch(() => {
+      // The error toast explains it. Put the text back so nothing is lost.
+      setText((typed) => (typed ? `${text} ${typed}` : text));
+    });
+  }
+
   const shared = {
     "aria-label": label,
     placeholder: label,
+    "data-unsaved": !!text.trim(),
     value: text,
     onChange: (e: { target: { value: string } }) => setText(e.target.value),
     className: inputClass,
@@ -329,16 +341,11 @@ function AddBox({
       className="flex items-start gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        setSaving(true);
-        onAdd(text)
-          .then(() => setText(""))
-          // The error toast explains it, and the text stays in the box.
-          .catch(() => undefined)
-          .finally(() => setSaving(false));
+        submit();
       }}
     >
       {multiline ? <textarea rows={2} {...shared} /> : <input {...shared} />}
-      <Button type="submit" className="shrink-0" disabled={saving || !text.trim()}>
+      <Button type="submit" className="shrink-0" disabled={!text.trim()}>
         {button}
       </Button>
     </form>
