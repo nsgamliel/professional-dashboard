@@ -59,21 +59,27 @@ export function backup(state = LOCAL_STATE, folder = BACKUPS) {
   }
   const file = join(folder, `dashboard-${stamp(new Date())}.sqlite`);
   renameSync(partial, file);
-  prune(folder);
   return file;
 }
 
-export function restore(file, state = LOCAL_STATE) {
+/** Puts a backup in place of the database. What was there is moved to `aside`, even if damaged. */
+export function restore(file, state, aside) {
   const target = databaseFile(state);
   if (!target) throw new Error("Run the app once first, so there is a database to replace.");
   const check = new DatabaseSync(file, { readOnly: true });
   try {
     const { integrity_check: result } = check.prepare("pragma integrity_check").get();
     if (result !== "ok") throw new Error(`${basename(file)} is damaged: ${result}`);
+    // An empty file passes the check above.
+    if (inOrder(check).length === 0) throw new Error(`${basename(file)} is empty.`);
   } finally {
     check.close();
   }
-  for (const suffix of ["-wal", "-shm"]) rmSync(target + suffix, { force: true });
+  mkdirSync(aside, { recursive: true, mode: 0o700 });
+  for (const suffix of ["", "-wal", "-shm"]) {
+    if (existsSync(target + suffix))
+      renameSync(target + suffix, join(aside, `replaced.sqlite${suffix}`));
+  }
   copyFileSync(file, target);
 }
 
@@ -85,7 +91,7 @@ export const list = (folder = BACKUPS) =>
     : [];
 
 /** Keeps everything from the last 7 days that have backups, then the last one of each day for 60. */
-function prune(folder) {
+export function prune(folder = BACKUPS) {
   const byDay = Map.groupBy(list(folder), (f) => f.slice(0, "dashboard-2026-01-02".length));
   const days = [...byDay.keys()].sort().toReversed();
   for (const [age, day] of days.entries()) {
@@ -95,7 +101,7 @@ function prune(folder) {
   }
 }
 
-function stamp(date) {
+export function stamp(date) {
   const two = (n) => String(n).padStart(2, "0");
   const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join("-");
   return `${day}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;

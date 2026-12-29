@@ -37,7 +37,7 @@ try {
   assert.equal(exportRows(databaseFile(at("moved"))), rows, "The moved data is different");
 
   migrate(at("restored"));
-  restore(copy, at("restored"));
+  restore(copy, at("restored"), at("replaced"));
   assert.equal(exportRows(databaseFile(at("restored"))), rows, "The restored data is different");
 
   const count = rows.split("\ninsert into ").length - 1;

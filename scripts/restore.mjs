@@ -1,8 +1,8 @@
 // npm run db:restore             lists the backups
-// npm run db:restore -- <name>   puts one back, after backing up what's there now
+// npm run db:restore -- <name>   puts one back, keeping what it replaces
 import { connect } from "node:net";
 import { join } from "node:path";
-import { backup, BACKUPS, list, restore } from "./database.mjs";
+import { BACKUPS, list, LOCAL_STATE, restore, stamp } from "./database.mjs";
 
 const name = process.argv[2];
 const backups = list();
@@ -15,9 +15,10 @@ if (!name) {
   console.error("Stop the dashboard first, then restore.");
   process.exitCode = 1;
 } else {
-  backup();
-  restore(join(BACKUPS, name));
+  const aside = join(BACKUPS, `replaced-${stamp(new Date())}`);
+  restore(join(BACKUPS, name), LOCAL_STATE, aside);
   console.log(`Restored ${name}. Start the dashboard to use it.`);
+  console.log(`What it replaced is in ${aside}`);
 }
 
 function running() {
