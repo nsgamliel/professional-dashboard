@@ -34,7 +34,7 @@ The state and the AI level together decide whose court a feature is in.
 | Checking | You  | You read until it makes sense      | You approve                        | Claude    |
 
 - At any level, a question from Claude puts the feature in your court.
-- **Mine:** Claude can only suggest tickets.
+- **Mine:** Claude can only suggest tickets and add notes.
 - **Learn and Review:** Claude manages tickets, but new ones wait for you to accept them.
 - **Autopilot:** Claude creates, splits, prioritizes and closes tickets.
 - Only you can change an AI level.

@@ -1,0 +1,593 @@
+/**
+ * Everything that reads or changes projects. The interface and Claude both go through here,
+ * so the AI-level rules and the history apply to both.
+ */
+import { and, asc, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
+import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
+import type { z } from "zod";
+import {
+  type ActivityEvent,
+  type Actor,
+  type AskKind,
+  type decisionInput,
+  type Feature,
+  type featureInput,
+  type FeatureDetail,
+  type FeaturePatch,
+  type FeatureSummary,
+  LABELS,
+  type Project,
+  type ProjectDetail,
+  type projectInput,
+  type ProjectPatch,
+  type respondInput,
+  type State,
+} from "../shared/model";
+import {
+  levelOf,
+  passesPlanning,
+  whyClaudeCannotEdit,
+  whyClaudeCannotMove,
+  yourMove,
+} from "../shared/rules";
+import * as t from "./schema";
+
+export class NotFound extends Error {}
+export class NotAllowed extends Error {}
+
+const now = () => new Date().toISOString();
+/** Always moves forward, so two quick changes never look like the same version. */
+const later = (before: string) =>
+  new Date(Math.max(Date.now(), Date.parse(before) + 1)).toISOString();
+const quote = (s: string) => `"${s}"`;
+
+const summaryColumns = {
+  feature: t.features,
+  projectName: t.projects.name,
+  projectAiLevel: t.projects.aiLevel,
+  projectStatus: t.projects.status,
+  checklistDone: sql<number>`(select count(*) from ${t.checklistItems} where ${t.checklistItems.featureId} = ${t.features.id} and ${t.checklistItems.done} = 1)`,
+  checklistTotal: sql<number>`(select count(*) from ${t.checklistItems} where ${t.checklistItems.featureId} = ${t.features.id})`,
+  decisionCount: sql<number>`(select count(*) from ${t.featureDecisions} where ${t.featureDecisions.featureId} = ${t.features.id})`,
+};
+
+export class Dashboard {
+  private db: DrizzleD1Database;
+
+  constructor(
+    d1: D1Database,
+    private actor: Actor,
+  ) {
+    this.db = drizzle(d1);
+  }
+
+  // Reading
+
+  async projects(): Promise<Project[]> {
+    return this.db.select().from(t.projects).orderBy(asc(t.projects.name));
+  }
+
+  async features(where?: SQL): Promise<FeatureSummary[]> {
+    const rows = await this.db
+      .select(summaryColumns)
+      .from(t.features)
+      .innerJoin(t.projects, eq(t.features.projectId, t.projects.id))
+      .where(where ?? isNull(t.features.archivedAt))
+      .orderBy(asc(t.features.projectId), asc(t.features.number));
+    return rows.map(({ feature, ...rest }) => ({ ...feature, ...rest }));
+  }
+
+  async project(id: number): Promise<ProjectDetail> {
+    const project = await this.projectRow(id);
+    const [features, decisions, links] = await Promise.all([
+      this.features(and(eq(t.features.projectId, id), isNull(t.features.archivedAt))),
+      this.db
+        .select()
+        .from(t.decisions)
+        .where(eq(t.decisions.projectId, id))
+        .orderBy(desc(t.decisions.number)),
+      this.db
+        .select({
+          decisionId: t.featureDecisions.decisionId,
+          id: t.features.id,
+          number: t.features.number,
+          title: t.features.title,
+        })
+        .from(t.featureDecisions)
+        .innerJoin(t.features, eq(t.featureDecisions.featureId, t.features.id))
+        .where(eq(t.features.projectId, id))
+        .orderBy(asc(t.features.number)),
+    ]);
+    return {
+      ...project,
+      features,
+      decisions: decisions.map((d) => ({
+        ...d,
+        features: links
+          .filter((l) => l.decisionId === d.id)
+          .map(({ decisionId: _, ...feature }) => feature),
+      })),
+    };
+  }
+
+  async feature(id: number): Promise<FeatureDetail> {
+    const summary = await this.summary(id);
+    const [checklist, notes, history, decisions] = await Promise.all([
+      this.db
+        .select()
+        .from(t.checklistItems)
+        .where(eq(t.checklistItems.featureId, id))
+        .orderBy(asc(t.checklistItems.id)),
+      this.db.select().from(t.notes).where(eq(t.notes.featureId, id)).orderBy(desc(t.notes.id)),
+      this.db.select().from(t.events).where(eq(t.events.featureId, id)).orderBy(desc(t.events.id)),
+      this.db
+        .select({ decision: t.decisions })
+        .from(t.featureDecisions)
+        .innerJoin(t.decisions, eq(t.featureDecisions.decisionId, t.decisions.id))
+        .where(eq(t.featureDecisions.featureId, id))
+        .orderBy(asc(t.decisions.number)),
+    ]);
+    return { ...summary, checklist, notes, history, decisions: decisions.map((d) => d.decision) };
+  }
+
+  async activity(options: { projectId?: number; limit?: number } = {}): Promise<ActivityEvent[]> {
+    const rows = await this.db
+      .select({
+        event: t.events,
+        projectName: t.projects.name,
+        featureNumber: t.features.number,
+        featureTitle: t.features.title,
+      })
+      .from(t.events)
+      .innerJoin(t.projects, eq(t.events.projectId, t.projects.id))
+      .leftJoin(t.features, eq(t.events.featureId, t.features.id))
+      .where(options.projectId ? eq(t.events.projectId, options.projectId) : undefined)
+      .orderBy(desc(t.events.id))
+      .limit(options.limit ?? 100);
+    return rows.map(({ event, ...rest }) => ({ ...event, ...rest }));
+  }
+
+  // Projects
+
+  async createProject(input: z.output<typeof projectInput>): Promise<Project> {
+    if (this.actor === "claude" && input.aiLevel === "autopilot") {
+      throw new NotAllowed("Only the user can put a project on Autopilot.");
+    }
+    const at = now();
+    const [project] = await this.db
+      .insert(t.projects)
+      .values({ ...input, createdAt: at, updatedAt: at })
+      .returning();
+    await this.event(
+      project!.id,
+      null,
+      `created the project at the ${LABELS[input.aiLevel]} level`,
+    );
+    return project!;
+  }
+
+  async updateProject(id: number, patch: ProjectPatch): Promise<Project> {
+    const before = await this.projectRow(id);
+    if (this.actor === "claude") {
+      if (patch.aiLevel !== undefined && patch.aiLevel !== before.aiLevel) {
+        throw new NotAllowed("Only the user can change an AI level.");
+      }
+      if (before.aiLevel === "mine") {
+        throw new NotAllowed("This project is at the Mine level, so only the user edits it.");
+      }
+    }
+    const changes: string[] = [];
+    if (changed(patch.name, before.name))
+      changes.push(`renamed the project to ${quote(patch.name)}`);
+    if (changed(patch.goal, before.goal)) changes.push("changed the goal");
+    if (changed(patch.repoUrl, before.repoUrl)) changes.push("changed the repo link");
+    if (changed(patch.status, before.status))
+      changes.push(fromTo("status", before.status, patch.status));
+    if (changed(patch.aiLevel, before.aiLevel)) {
+      changes.push(fromTo("AI level", before.aiLevel, patch.aiLevel));
+    }
+    if (changes.length > 0) {
+      await this.batch([
+        this.db
+          .update(t.projects)
+          .set({ ...patch, updatedAt: now() })
+          .where(eq(t.projects.id, id)),
+        ...changes.map((text) => this.event(id, null, text)),
+      ]);
+    }
+    return this.projectRow(id);
+  }
+
+  // Features
+
+  async createFeature(
+    projectId: number,
+    { checklist, ...input }: z.output<typeof featureInput>,
+  ): Promise<FeatureDetail> {
+    const project = await this.projectRow(projectId);
+    const claude = this.actor === "claude";
+    if (claude && input.aiLevel !== null) {
+      throw new NotAllowed("Only the user can set an AI level.");
+    }
+    // Outside Autopilot, a ticket from Claude is a suggestion until the user accepts it.
+    const suggested = claude && project.aiLevel !== "autopilot";
+    if (suggested && input.state !== "idea") {
+      throw new NotAllowed("In this project a new ticket from Claude starts as an idea to accept.");
+    }
+    if (claude && passesPlanning("idea", input.state)) {
+      throw new NotAllowed("Create the ticket first, then record its decisions before moving it.");
+    }
+    const at = now();
+    const [row] = await this.db
+      .insert(t.features)
+      .values({
+        ...input,
+        projectId,
+        number: nextNumber(t.features, projectId),
+        suggested,
+        createdBy: this.actor,
+        createdAt: at,
+        updatedAt: at,
+        doneAt: input.state === "done" ? at : null,
+      })
+      .returning({ id: t.features.id });
+    const id = row!.id;
+    await this.batch([
+      this.event(
+        projectId,
+        id,
+        suggested ? "suggested this" : `added this as ${LABELS[input.state]}`,
+      ),
+      ...checklist.map((text) => this.db.insert(t.checklistItems).values({ featureId: id, text })),
+    ]);
+    return this.feature(id);
+  }
+
+  async updateFeature(id: number, { state, archived, ...fields }: FeaturePatch) {
+    const before = await this.summary(id);
+    const editing = Object.keys(fields).length > 0;
+    if (this.actor === "claude") {
+      if (fields.aiLevel !== undefined && fields.aiLevel !== before.aiLevel) {
+        throw new NotAllowed("Only the user can change an AI level.");
+      }
+      const reason = editing ? whyClaudeCannotEdit(before) : null;
+      if (reason) throw new NotAllowed(reason);
+      if (archived === false && before.archivedAt) {
+        throw new NotAllowed("Only the user can restore an archived feature.");
+      }
+      if (archived !== undefined && (levelOf(before) !== "autopilot" || before.suggested)) {
+        throw new NotAllowed("Claude can only archive features on Autopilot.");
+      }
+    }
+
+    const set: Partial<Feature> = { ...fields };
+    const changes: string[] = [];
+    if (changed(fields.title, before.title)) changes.push(`renamed this to ${quote(fields.title)}`);
+    if (changed(fields.description, before.description)) changes.push("changed the description");
+    if (changed(fields.doneWhen, before.doneWhen)) changes.push(`changed what "done" means`);
+    if (changed(fields.priority, before.priority)) {
+      changes.push(fromTo("priority", before.priority, fields.priority));
+    }
+    if (changed(fields.size, before.size)) changes.push(fromTo("size", before.size, fields.size));
+    if (changed(fields.branch, before.branch))
+      changes.push(`set the branch to ${quote(fields.branch)}`);
+    if (changed(fields.prUrl, before.prUrl)) {
+      changes.push(fields.prUrl ? "linked the pull request" : "removed the pull request link");
+    }
+    if (changed(fields.noDecisions, before.noDecisions)) {
+      changes.push(
+        fields.noDecisions
+          ? "noted there are no significant decisions"
+          : "expects decisions to be recorded",
+      );
+    }
+    if (changed(fields.aiLevel, before.aiLevel)) {
+      changes.push(
+        `changed the AI level from ${levelName(before.aiLevel)} to ${levelName(fields.aiLevel)}`,
+      );
+    }
+    if (archived !== undefined && archived !== !!before.archivedAt) {
+      set.archivedAt = archived ? now() : null;
+      if (archived) Object.assign(set, CLEAR_ASK);
+      changes.push(archived ? "archived this" : "restored this");
+    }
+    if (changed(state, before.state)) {
+      Object.assign(set, this.move(before, state, fields.noDecisions ?? before.noDecisions));
+      changes.push(movedTo(before.state, state));
+    }
+    await this.save(before, set, changes);
+    return this.feature(id);
+  }
+
+  /** Works out what changes when a feature moves, after checking that the move is allowed. */
+  private move(before: FeatureSummary, to: State, noDecisions: boolean): Partial<Feature> {
+    if (this.actor === "claude") {
+      const reason = whyClaudeCannotMove(before, to);
+      if (reason) throw new NotAllowed(reason);
+      if (passesPlanning(before.state, to)) this.requireDecisions(before, noDecisions);
+    }
+    return {
+      state: to,
+      doneAt: to === "done" ? now() : null,
+      // Moving a suggestion yourself accepts it.
+      suggested: false,
+      // A question can outlive a move, but a request to approve the plan can't.
+      ...(before.askKind === "approval" || to === "done" ? CLEAR_ASK : {}),
+    };
+  }
+
+  private requireDecisions(f: FeatureSummary, noDecisions: boolean) {
+    if (f.decisionCount === 0 && !noDecisions) {
+      throw new NotAllowed(
+        "Record or link this feature's design decisions first, or note that there are no significant ones.",
+      );
+    }
+  }
+
+  /** Claude asks the user something, which puts the feature in their court. */
+  async ask(id: number, kind: AskKind, question: string) {
+    const before = await this.summary(id);
+    if (before.archivedAt || before.state === "done") {
+      throw new NotAllowed("This feature is finished, so there is nothing to ask about it.");
+    }
+    if (kind === "approval") {
+      if (before.state !== "planning" || before.suggested) {
+        throw new NotAllowed("Only a feature in planning can have its plan approved.");
+      }
+      const level = levelOf(before);
+      if (level !== "learn" && level !== "review") {
+        throw new NotAllowed(`Plans don't need approval at the ${LABELS[level]} level.`);
+      }
+      this.requireDecisions(before, before.noDecisions);
+    }
+    await this.save(before, { ask: question, askKind: kind }, [
+      kind === "approval" ? "asked you to approve the plan" : `asked: ${question}`,
+    ]);
+    return this.feature(id);
+  }
+
+  /** The user's quick answer to whatever the feature needs from them. */
+  async respond(id: number, { answer, note, seen }: z.output<typeof respondInput>) {
+    if (this.actor === "claude") throw new NotAllowed("Only the user can answer this.");
+    const f = await this.summary(id);
+    if (f.updatedAt !== seen) {
+      throw new NotAllowed("This changed since you last saw it. Check it again, then answer.");
+    }
+    const move = yourMove(f);
+    const yes = answer === "approve";
+    if (!move || !(yes ? move.approve : move.sendBack)) {
+      throw new NotAllowed("This feature isn't waiting for that answer any more.");
+    }
+    if (move.noteFor.includes(answer) && !note) throw new NotAllowed("Add a note first.");
+
+    let set: Partial<Feature>;
+    let change: string;
+    if (f.suggested) {
+      // Accepting at Learn or Review is also a yes to planning it.
+      const next: State = levelOf(f) === "mine" ? "idea" : "planning";
+      set = yes ? { suggested: false, state: next } : { archivedAt: now(), ...CLEAR_ASK };
+      change = yes ? "accepted the suggestion" : "dismissed the suggestion";
+    } else if (f.askKind === "approval") {
+      set = yes ? { state: "ready", ...CLEAR_ASK } : CLEAR_ASK;
+      change = yes ? "approved the plan" : "sent the plan back";
+    } else if (f.ask) {
+      set = CLEAR_ASK;
+      change = "answered the question";
+    } else if (f.state === "idea") {
+      set = yes ? { state: "planning" } : { archivedAt: now() };
+      change = yes ? "chose to plan this" : "dropped this";
+    } else {
+      set = yes ? { state: "done", doneAt: now() } : { state: "building" };
+      change = yes ? "approved the work" : "sent the work back";
+    }
+    await this.save(f, set, [change], note ? [this.noteRow(id, note)] : []);
+    return this.feature(id);
+  }
+
+  async addNote(id: number, body: string) {
+    const f = await this.summary(id);
+    await this.save(f, {}, ["added a note"], [this.noteRow(id, body)]);
+    return this.feature(id);
+  }
+
+  async addChecklistItem(id: number, text: string) {
+    const f = await this.editable(id);
+    const add = this.db.insert(t.checklistItems).values({ featureId: id, text });
+    await this.save(f, {}, [`added ${quote(text)} to the checklist`], [add]);
+    return this.feature(id);
+  }
+
+  async updateChecklistItem(itemId: number, patch: { text?: string; done?: boolean }) {
+    const { item, feature } = await this.checklistItem(itemId);
+    const changes: string[] = [];
+    if (changed(patch.text, item.text))
+      changes.push(`reworded a checklist item to ${quote(patch.text)}`);
+    if (changed(patch.done, item.done)) {
+      changes.push(`${patch.done ? "checked off" : "unchecked"} ${quote(patch.text ?? item.text)}`);
+    }
+    if (changes.length > 0) {
+      const update = this.db
+        .update(t.checklistItems)
+        .set(patch)
+        .where(eq(t.checklistItems.id, itemId));
+      await this.save(feature, {}, changes, [update]);
+    }
+    return this.feature(feature.id);
+  }
+
+  async removeChecklistItem(itemId: number) {
+    if (this.actor === "claude") throw new NotAllowed("Claude can't delete anything.");
+    const { item, feature } = await this.checklistItem(itemId);
+    const remove = this.db.delete(t.checklistItems).where(eq(t.checklistItems.id, itemId));
+    await this.save(feature, {}, [`removed ${quote(item.text)} from the checklist`], [remove]);
+    return this.feature(feature.id);
+  }
+
+  // Decisions
+
+  async recordDecision(
+    projectId: number,
+    { supersedes, ...input }: z.output<typeof decisionInput>,
+    featureId?: number,
+  ) {
+    const project = await this.projectRow(projectId);
+    if (this.actor === "claude" && project.aiLevel === "mine") {
+      throw new NotAllowed(
+        "This project is at the Mine level, so only the user records its decisions.",
+      );
+    }
+    const old = supersedes ? await this.decisionByNumber(projectId, supersedes) : null;
+    if (old?.supersededById) throw new NotAllowed(`Decision ${old.number} was already superseded.`);
+    const feature = featureId ? await this.inProject(featureId, projectId) : null;
+
+    const [row] = await this.db
+      .insert(t.decisions)
+      .values({ ...input, projectId, number: nextNumber(t.decisions, projectId), createdAt: now() })
+      .returning();
+    const decision = row!;
+    await this.batch([
+      this.event(
+        projectId,
+        featureId ?? null,
+        `recorded decision ${decision.number}, ${quote(decision.title)}`,
+      ),
+      ...(old
+        ? [
+            this.db
+              .update(t.decisions)
+              .set({ status: "superseded" as const, supersededById: decision.id })
+              .where(eq(t.decisions.id, old.id)),
+          ]
+        : []),
+      ...(feature
+        ? [
+            this.link(feature.id, decision.id),
+            this.db
+              .update(t.features)
+              .set({ noDecisions: false, updatedAt: later(feature.updatedAt) })
+              .where(eq(t.features.id, feature.id)),
+          ]
+        : []),
+    ]);
+    return decision;
+  }
+
+  async linkDecision(featureId: number, number: number) {
+    const f = await this.editable(featureId);
+    const decision = await this.decisionByNumber(f.projectId, number);
+    await this.save(
+      f,
+      { noDecisions: false },
+      [`linked decision ${number}`],
+      [this.link(featureId, decision.id)],
+    );
+    return this.feature(featureId);
+  }
+
+  // Helpers
+
+  private link(featureId: number, decisionId: number) {
+    return this.db
+      .insert(t.featureDecisions)
+      .values({ featureId, decisionId })
+      .onConflictDoNothing();
+  }
+
+  private async projectRow(id: number): Promise<Project> {
+    const [row] = await this.db.select().from(t.projects).where(eq(t.projects.id, id));
+    if (!row) throw new NotFound("That project doesn't exist.");
+    return row;
+  }
+
+  private async summary(id: number): Promise<FeatureSummary> {
+    const [row] = await this.features(eq(t.features.id, id));
+    if (!row) throw new NotFound("That feature doesn't exist.");
+    return row;
+  }
+
+  private async inProject(featureId: number, projectId: number) {
+    const f = await this.editable(featureId);
+    if (f.projectId !== projectId) throw new NotFound("That feature is in a different project.");
+    return f;
+  }
+
+  private async editable(id: number): Promise<FeatureSummary> {
+    const f = await this.summary(id);
+    const reason = this.actor === "claude" ? whyClaudeCannotEdit(f) : null;
+    if (reason) throw new NotAllowed(reason);
+    return f;
+  }
+
+  private async checklistItem(id: number) {
+    const [item] = await this.db.select().from(t.checklistItems).where(eq(t.checklistItems.id, id));
+    if (!item) throw new NotFound("That checklist item doesn't exist.");
+    return { item, feature: await this.editable(item.featureId) };
+  }
+
+  private async decisionByNumber(projectId: number, number: number) {
+    const [row] = await this.db
+      .select()
+      .from(t.decisions)
+      .where(and(eq(t.decisions.projectId, projectId), eq(t.decisions.number, number)));
+    if (!row) throw new NotFound(`Decision ${number} doesn't exist in this project.`);
+    return row;
+  }
+
+  private noteRow(featureId: number, body: string) {
+    return this.db
+      .insert(t.notes)
+      .values({ featureId, author: this.actor, body, createdAt: now() });
+  }
+
+  private event(projectId: number, featureId: number | null, text: string) {
+    return this.db
+      .insert(t.events)
+      .values({ projectId, featureId, actor: this.actor, text, createdAt: now() });
+  }
+
+  /** Saves a change to a feature together with its history, so neither happens without the other. */
+  private async save(
+    f: Feature,
+    set: Partial<Feature>,
+    changes: string[],
+    extra: BatchItem<"sqlite">[] = [],
+  ) {
+    if (changes.length === 0) return;
+    await this.batch([
+      this.db
+        .update(t.features)
+        .set({ ...set, updatedAt: later(f.updatedAt) })
+        .where(eq(t.features.id, f.id)),
+      ...extra,
+      ...changes.map((text) => this.event(f.projectId, f.id, text)),
+    ]);
+  }
+
+  private async batch(statements: BatchItem<"sqlite">[]) {
+    const [first, ...rest] = statements;
+    if (first) await this.db.batch([first, ...rest]);
+  }
+}
+
+const CLEAR_ASK = { ask: null, askKind: null } as const;
+
+function nextNumber(table: typeof t.features | typeof t.decisions, projectId: number) {
+  return sql<number>`(select coalesce(max(number), 0) + 1 from ${table} where project_id = ${projectId})`;
+}
+
+function changed<T>(next: T | undefined, before: T): next is T {
+  return next !== undefined && next !== before;
+}
+
+function levelName(level: Feature["aiLevel"]) {
+  return level ? LABELS[level] : "the project's level";
+}
+
+function fromTo(what: string, from: keyof typeof LABELS, to: keyof typeof LABELS) {
+  return `changed the ${what} from ${LABELS[from]} to ${LABELS[to]}`;
+}
+
+function movedTo(from: State, to: State) {
+  return `moved this from ${LABELS[from]} to ${LABELS[to]}`;
+}
