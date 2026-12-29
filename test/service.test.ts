@@ -214,3 +214,24 @@ it("does not record a change when nothing changed", async () => {
   await you.updateFeature(f.id, { title: "Thing", priority: "medium" });
   expect(await history(f.id)).toEqual(["you added this as Idea"]);
 });
+
+it("won't save Claude's change over one you made at the same moment", async () => {
+  const f = await add(you, (await project("review")).id, { state: "checking" });
+  // Claude reads the feature, then you approve it before Claude's change is saved.
+  const read = claude["summary"].bind(claude);
+  claude["summary"] = async (id) => {
+    const before = await read(id);
+    await you.respond(id, { answer: "approve", note: "", seen: before.updatedAt });
+    return before;
+  };
+  try {
+    await expect(claude.updateFeature(f.id, { state: "building" }, "Back to it")).rejects.toThrow(
+      /same moment/,
+    );
+  } finally {
+    claude["summary"] = read;
+  }
+  const after = await you.feature(f.id);
+  expect(after.state).toBe("done");
+  expect(after.notes).toEqual([]);
+});

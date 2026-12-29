@@ -15,6 +15,10 @@ npm run dev
 
 Open http://127.0.0.1:5180. The database is created on first run and lives in `.wrangler/`, which is not in version control.
 
+## Connect Claude
+
+Claude Code sessions opened in this folder can manage tickets through `.mcp.json` while the app is running. Claude Code asks you to approve the connection the first time.
+
 ## Check it
 
 ```bash

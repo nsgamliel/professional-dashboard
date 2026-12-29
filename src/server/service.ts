@@ -245,7 +245,8 @@ export class Dashboard {
     return this.feature(id);
   }
 
-  async updateFeature(id: number, { state, archived, ...fields }: FeaturePatch) {
+  /** Changes a feature. A note, if there is one, is saved together with the change. */
+  async updateFeature(id: number, { state, archived, ...fields }: FeaturePatch, note?: string) {
     const before = await this.summary(id);
     const editing = Object.keys(fields).length > 0;
     if (this.actor === "claude") {
@@ -297,7 +298,8 @@ export class Dashboard {
       Object.assign(set, this.move(before, state, fields.noDecisions ?? before.noDecisions));
       changes.push(movedTo(before.state, state));
     }
-    await this.save(before, set, changes);
+    if (note && changes.length === 0) changes.push("added a note");
+    await this.save(before, set, changes, note ? [this.noteRow(id, note)] : []);
     return this.feature(id);
   }
 
@@ -326,11 +328,19 @@ export class Dashboard {
     }
   }
 
-  /** Claude asks the user something, which puts the feature in their court. */
+  /**
+   * Claude asks the user something, which puts the feature in their court. It's also kept as a
+   * note, so the plan or question can still be read once it's answered.
+   */
   async ask(id: number, kind: AskKind, question: string) {
     const before = await this.summary(id);
     if (before.archivedAt || before.state === "done") {
       throw new NotAllowed("This feature is finished, so there is nothing to ask about it.");
+    }
+    if (before.ask) {
+      throw new NotAllowed(
+        "The user hasn't answered your last request on this feature yet. Add anything new as a note.",
+      );
     }
     if (kind === "approval") {
       if (before.state !== "planning" || before.suggested) {
@@ -342,9 +352,16 @@ export class Dashboard {
       }
       this.requireDecisions(before, before.noDecisions);
     }
-    await this.save(before, { ask: question, askKind: kind }, [
-      kind === "approval" ? "asked you to approve the plan" : `asked: ${question}`,
-    ]);
+    const [change, label] =
+      kind === "approval"
+        ? ["asked you to approve the plan", "Plan to approve"]
+        : ["asked you a question", "Question"];
+    await this.save(
+      before,
+      { ask: question, askKind: kind },
+      [change],
+      [this.noteRow(id, `${label}: ${question}`)],
+    );
     return this.feature(id);
   }
 
@@ -382,7 +399,9 @@ export class Dashboard {
       set = yes ? { state: "done", doneAt: now() } : { state: "building" };
       change = yes ? "approved the work" : "sent the work back";
     }
-    await this.save(f, set, [change], note ? [this.noteRow(id, note)] : []);
+    // Approving a plan always leaves a note, so the answer sits next to the plan it was for.
+    const body = note || (f.askKind === "approval" && yes ? "Approved the plan." : "");
+    await this.save(f, set, [change], body ? [this.noteRow(id, body)] : [], true);
     return this.feature(id);
   }
 
@@ -547,28 +566,49 @@ export class Dashboard {
       .values({ projectId, featureId, actor: this.actor, text, createdAt: now() });
   }
 
-  /** Saves a change to a feature together with its history, so neither happens without the other. */
+  /**
+   * Saves a change to a feature together with its history, so neither happens without the other.
+   *
+   * With `onlyIfUnchanged`, nothing is saved if the feature changed since it was read. Claude's
+   * changes need that because the rules were checked against what was read.
+   */
   private async save(
     f: Feature,
     set: Partial<Feature>,
     changes: string[],
     extra: BatchItem<"sqlite">[] = [],
+    onlyIfUnchanged = this.actor === "claude" && Object.keys(set).length > 0,
   ) {
     if (changes.length === 0) return;
-    await this.batch([
-      this.db
-        .update(t.features)
-        .set({ ...set, updatedAt: later(f.updatedAt) })
-        .where(eq(t.features.id, f.id)),
-      ...extra,
-      ...changes.map((text) => this.event(f.projectId, f.id, text)),
-    ]);
+    const at = later(f.updatedAt);
+    // A batch only rolls back on an error, so a mismatch writes a null the column refuses.
+    const updatedAt = onlyIfUnchanged
+      ? sql<string>`case when ${t.features.updatedAt} = ${f.updatedAt} then ${at} end`
+      : at;
+    try {
+      await this.batch([
+        this.db
+          .update(t.features)
+          .set({ ...set, updatedAt })
+          .where(eq(t.features.id, f.id)),
+        ...extra,
+        ...changes.map((text) => this.event(f.projectId, f.id, text)),
+      ]);
+    } catch (error) {
+      if (!onlyIfUnchanged || !describe(error).includes("features.updated_at")) throw error;
+      throw new NotAllowed("This changed at the same moment. Look at it again, then retry.");
+    }
   }
 
   private async batch(statements: BatchItem<"sqlite">[]) {
     const [first, ...rest] = statements;
     if (first) await this.db.batch([first, ...rest]);
   }
+}
+
+/** The database's own message can be wrapped inside another error. */
+function describe(error: unknown): string {
+  return error instanceof Error ? `${error.message} ${describe(error.cause)}` : "";
 }
 
 const CLEAR_ASK = { ask: null, askKind: null } as const;
