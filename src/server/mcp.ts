@@ -52,7 +52,9 @@ function brief(f: FeatureSummary) {
     court: courtOf(f),
     priority: f.priority,
     size: f.size,
-    ...(f.suggested && { waitingToBeAccepted: true }),
+    ...(f.projectStatus !== "active" && { projectStatus: f.projectStatus }),
+    ...(f.archivedAt && { archived: true }),
+    ...(f.suggested && !f.archivedAt && { waitingToBeAccepted: true }),
     ...(f.ask && { waitingOnAnswerTo: f.ask }),
   };
 }
@@ -122,7 +124,7 @@ function buildServer(dashboard: Dashboard) {
   tool(
     "list_features",
     READ,
-    "List features across all projects, optionally only those in one court, state or project. Use court 'claude' to find what you can work on.",
+    "List features that aren't archived. Covers all active projects, or give project_id for one project whatever its status. Can be narrowed by court or state. Use court 'claude' to find what you can work on.",
     {
       court: z.enum(["you", "claude"]).optional().describe("'you' means the user"),
       state: z.enum(STATES).optional(),
@@ -132,7 +134,7 @@ function buildServer(dashboard: Dashboard) {
       (await dashboard.features())
         .filter(
           (f) =>
-            f.projectStatus === "active" &&
+            (i.project_id || f.projectStatus === "active") &&
             (!i.court || courtOf(f) === i.court) &&
             (!i.state || f.state === i.state) &&
             (!i.project_id || f.projectId === i.project_id),
@@ -200,8 +202,7 @@ function buildServer(dashboard: Dashboard) {
       if (i.state === "checking" && !i.note && levelOf(before) !== "autopilot") {
         throw new NotAllowed("Add a note that says what changed and how to check it.");
       }
-      const moved = await dashboard.updateFeature(i.feature_id, { state: i.state });
-      return full(i.note ? await dashboard.addNote(i.feature_id, i.note) : moved);
+      return full(await dashboard.updateFeature(i.feature_id, { state: i.state }, i.note));
     },
   );
 
@@ -210,10 +211,7 @@ function buildServer(dashboard: Dashboard) {
     WRITE,
     "Take a feature off the board without finishing it. Autopilot only. Say why in the note.",
     { feature_id, note: noteInput.shape.body },
-    async (i) => {
-      await dashboard.updateFeature(i.feature_id, { archived: true });
-      return full(await dashboard.addNote(i.feature_id, i.note));
-    },
+    async (i) => full(await dashboard.updateFeature(i.feature_id, { archived: true }, i.note)),
   );
 
   tool(
@@ -243,7 +241,7 @@ function buildServer(dashboard: Dashboard) {
   tool(
     "ask_user",
     WRITE,
-    "Ask the user a question about a feature. It moves to their court until they answer, and the answer arrives as a note.",
+    "Ask the user a question about a feature. It moves to their court until they answer. The question and the answer are both kept as notes. One request can be open at a time.",
     { feature_id, question: noteInput.shape.body },
     async (i) => full(await dashboard.ask(i.feature_id, "question", i.question)),
   );

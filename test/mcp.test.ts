@@ -73,8 +73,16 @@ it("hands work to the user at the Review level", async () => {
   await call("update_feature", { feature_id: id, noDecisions: true });
   const asked = await call("request_plan_approval", { feature_id: id, plan: "Add a search box." });
   expect(asked).toMatchObject({ court: "you", waitingOnAnswerTo: "Add a search box." });
+  expect(await call("ask_user", { feature_id: id, question: "Also, blue?" })).toEqual({
+    error: expect.stringContaining("hasn't answered"),
+  });
   const { updatedAt } = await you.feature(id);
   await you.respond(id, { answer: "approve", note: "", seen: updatedAt });
+  // A later session can still read what was approved.
+  expect((await call("get_feature", { feature_id: id })).notes).toMatchObject([
+    { author: "you", body: "Approved the plan." },
+    { author: "claude", body: "Plan to approve: Add a search box." },
+  ]);
   expect(await call("move_feature", { feature_id: id, state: "checking" })).toEqual({
     error: expect.stringContaining("how to check it"),
   });
@@ -89,4 +97,22 @@ it("rejects fields it doesn't know instead of ignoring them", async () => {
   });
   expect(result.isError).toBe(true);
   expect((await you.project(project_id)).features).toEqual([]);
+});
+
+it("shows when a suggestion was dismissed", async () => {
+  const project_id = await project("review");
+  const { id } = await call("create_feature", { project_id, title: "Unwanted" });
+  const { updatedAt: seen } = await you.feature(id);
+  await you.respond(id, { answer: "send_back", note: "", seen });
+  const found = await call("get_feature", { feature_id: id });
+  expect(found).toMatchObject({ archived: true, court: "nobody" });
+  expect(found).not.toHaveProperty("waitingToBeAccepted");
+});
+
+it("still finds the features of a paused project when asked for it", async () => {
+  const project_id = await project("autopilot");
+  await call("create_feature", { project_id, title: "Later" });
+  await you.updateProject(project_id, { status: "paused" });
+  expect(await call("list_features", { project_id })).toMatchObject([{ projectStatus: "paused" }]);
+  expect(JSON.stringify(await call("list_features"))).not.toContain("Later");
 });
