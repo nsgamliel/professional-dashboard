@@ -3,35 +3,26 @@
 
 /* Hard-court colors: blue inside the lines, green around them, a yellow ball. */
 :root {
-  color-scheme: light;
-  --page: #f3f6f8;
-  --surface: #ffffff;
-  --sunk: #e7edf2;
-  --ink: #12263a;
-  --muted: #526578;
-  --line: #ccd7e0;
-  --court: #1c5a94;
-  --court-deep: #164a7b;
-  --on-court: #ffffff;
-  --green: #2c7355;
+  /* Follows the device unless you choose a theme, which sets data-theme. */
+  color-scheme: light dark;
+  --page: light-dark(#f3f6f8, #0f1c2a);
+  --surface: light-dark(#ffffff, #182a3c);
+  --sunk: light-dark(#e7edf2, #0b1520);
+  --ink: light-dark(#12263a, #e9f0f6);
+  --muted: light-dark(#526578, #9db0c1);
+  --line: light-dark(#ccd7e0, #2d4358);
+  --court: light-dark(#1c5a94, #7cb4e8);
+  --court-deep: light-dark(#164a7b, #123a60);
+  --on-court: light-dark(#ffffff, #0b1a28);
+  --green: light-dark(#2c7355, #74c3a0);
   --ball: #dcea4a;
-  --alert: #b3261e;
+  --alert: light-dark(#b3261e, #ff9a8f);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0f1c2a;
-    --surface: #182a3c;
-    --sunk: #0b1520;
-    --ink: #e9f0f6;
-    --muted: #9db0c1;
-    --line: #2d4358;
-    --court: #7cb4e8;
-    --court-deep: #123a60;
-    --on-court: #0b1a28;
-    --green: #74c3a0;
-    --alert: #ff9a8f;
-  }
+[data-theme="light"] {
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
 }
 @theme inline {
   --font-sans: "Schibsted Grotesk Variable", system-ui, sans-serif;

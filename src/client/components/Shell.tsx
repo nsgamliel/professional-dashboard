@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router";
 import { ErrorToast } from "./ErrorToast";
+import { ThemeSwitch } from "./ThemeSwitch";
 
 const SECTIONS = [
   { to: "/", label: "Home", ready: false },
@@ -14,7 +15,7 @@ export function Shell() {
     <div className="min-h-dvh sm:grid sm:grid-cols-[13rem_1fr]">
       <nav
         aria-label="Sections"
-        className="bg-court-deep text-white max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:overflow-x-auto sm:sticky sm:top-0 sm:h-dvh sm:px-3 sm:py-6"
+        className="bg-court-deep text-white max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:overflow-x-auto flex sm:flex-col sm:justify-between sm:sticky sm:top-0 sm:h-dvh sm:px-3 sm:py-6"
       >
         <ul className="flex max-sm:px-2 sm:flex-col sm:gap-1">
           {SECTIONS.map((s) => (
@@ -35,6 +36,7 @@ export function Shell() {
             </li>
           ))}
         </ul>
+        <ThemeSwitch />
       </nav>
       <main className="min-w-0 px-4 py-6 sm:px-8 sm:py-8">
         <Outlet />
