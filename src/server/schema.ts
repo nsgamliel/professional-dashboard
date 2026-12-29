@@ -1,0 +1,150 @@
+import { sql } from "drizzle-orm";
+import {
+  type AnySQLiteColumn,
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import {
+  ACTORS,
+  AI_LEVELS,
+  ASK_KINDS,
+  DECISION_STATUSES,
+  PRIORITIES,
+  PROJECT_STATUSES,
+  SIZES,
+  STATES,
+} from "../shared/model";
+
+const id = () => integer().primaryKey({ autoIncrement: true });
+const flag = () => integer({ mode: "boolean" }).notNull().default(false);
+const words = () => text().notNull().default("");
+
+export const projects = sqliteTable("projects", {
+  id: id(),
+  name: text().notNull(),
+  goal: words(),
+  status: text({ enum: PROJECT_STATUSES }).notNull().default("active"),
+  aiLevel: text("ai_level", { enum: AI_LEVELS }).notNull().default("review"),
+  repoUrl: text("repo_url").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const features = sqliteTable(
+  "features",
+  {
+    id: id(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id),
+    /** Counts up within the project, so branches can be named after it. */
+    number: integer().notNull(),
+    title: text().notNull(),
+    description: words(),
+    doneWhen: text("done_when").notNull().default(""),
+    state: text({ enum: STATES }).notNull().default("idea"),
+    aiLevel: text("ai_level", { enum: AI_LEVELS }),
+    priority: text({ enum: PRIORITIES }).notNull().default("medium"),
+    size: text({ enum: SIZES }).notNull().default("medium"),
+    branch: words(),
+    prUrl: text("pr_url").notNull().default(""),
+    noDecisions: integer("no_decisions", { mode: "boolean" }).notNull().default(false),
+    suggested: flag(),
+    ask: text(),
+    askKind: text("ask_kind", { enum: ASK_KINDS }),
+    createdBy: text("created_by", { enum: ACTORS }).notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    doneAt: text("done_at"),
+    archivedAt: text("archived_at"),
+  },
+  (t) => [
+    uniqueIndex("features_project_number").on(t.projectId, t.number),
+    check("features_ask", sql`(${t.ask} is null) = (${t.askKind} is null)`),
+  ],
+);
+
+export const checklistItems = sqliteTable(
+  "checklist_items",
+  {
+    id: id(),
+    featureId: integer("feature_id")
+      .notNull()
+      .references(() => features.id),
+    text: text().notNull(),
+    done: flag(),
+  },
+  (t) => [index("checklist_feature").on(t.featureId)],
+);
+
+export const notes = sqliteTable(
+  "notes",
+  {
+    id: id(),
+    featureId: integer("feature_id")
+      .notNull()
+      .references(() => features.id),
+    author: text({ enum: ACTORS }).notNull(),
+    body: text().notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("notes_feature").on(t.featureId)],
+);
+
+export const decisions = sqliteTable(
+  "decisions",
+  {
+    id: id(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id),
+    number: integer().notNull(),
+    title: text().notNull(),
+    status: text({ enum: DECISION_STATUSES }).notNull().default("accepted"),
+    summary: words(),
+    url: words(),
+    decidedOn: text("decided_on").notNull(),
+    /** Written long after the decision was made. */
+    reconstructed: flag(),
+    supersededById: integer("superseded_by_id").references((): AnySQLiteColumn => decisions.id),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("decisions_project_number").on(t.projectId, t.number)],
+);
+
+export const featureDecisions = sqliteTable(
+  "feature_decisions",
+  {
+    featureId: integer("feature_id")
+      .notNull()
+      .references(() => features.id),
+    decisionId: integer("decision_id")
+      .notNull()
+      .references(() => decisions.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.featureId, t.decisionId] }),
+    index("feature_decisions_decision").on(t.decisionId),
+  ],
+);
+
+/** The history. Rows are only ever added. */
+export const events = sqliteTable(
+  "events",
+  {
+    id: id(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id),
+    featureId: integer("feature_id").references(() => features.id),
+    actor: text({ enum: ACTORS }).notNull(),
+    text: text().notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("events_feature").on(t.featureId), index("events_project").on(t.projectId)],
+);
