@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import "./setup.mjs";
 
 const state = mkdtempSync(join(tmpdir(), "dashboard-e2e-"));
 const env = { ...process.env, E2E_STATE: state };
