@@ -2,7 +2,7 @@
 
 > **Built by AI.** Claude (Anthropic) writes the code, tests and documentation in this repository, opens the pull requests and merges them. Natan Gamliel sets the requirements and makes the product decisions. See [how AI is used here](docs/ai-workflow.md).
 
-One place to manage professional work: projects, job applications, LeetCode practice and networking. Projects is being built first. See [the plan](docs/plan.md).
+One place to manage professional work: projects, job applications, LeetCode practice and networking. Projects works, and the home page is being built. See [the plan](docs/plan.md).
 
 ## Run it
 

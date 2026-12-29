@@ -8,6 +8,7 @@ import "./index.css";
 import { AllProjects } from "./pages/AllProjects";
 import { ComingSoon } from "./pages/ComingSoon";
 import { FeaturePanel } from "./pages/FeaturePanel";
+import { HomeLayout, Today, Tomorrow } from "./pages/Home";
 import { Board, ProjectPage } from "./pages/ProjectPage";
 import { Activity, InYourCourt, PickSomething, ProjectsLayout } from "./pages/ProjectsViews";
 import { Decisions, ProjectHistory } from "./pages/ProjectTabs";
@@ -23,14 +24,14 @@ const router = createBrowserRouter([
   {
     element: <Shell />,
     children: [
+      { path: "/", element: <Navigate to="/home/today" replace /> },
+      { path: "/home", element: <Navigate to="/home/today" replace /> },
       {
-        path: "/",
-        element: (
-          <ComingSoon
-            title="Home"
-            about="Today's hit list and everything in your court will be here."
-          />
-        ),
+        element: <HomeLayout />,
+        children: [
+          { path: "/home/today", element: <Today />, children: [featurePanel] },
+          { path: "/home/tomorrow", element: <Tomorrow />, children: [featurePanel] },
+        ],
       },
       {
         element: <ProjectsLayout />,
@@ -75,7 +76,7 @@ const router = createBrowserRouter([
         path: "/networking",
         element: <ComingSoon title="Networking" about="Contacts and conversations will be here." />,
       },
-      { path: "*", element: <Navigate to="/projects" replace /> },
+      { path: "*", element: <Navigate to="/home/today" replace /> },
     ],
   },
 ]);

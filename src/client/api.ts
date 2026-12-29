@@ -15,13 +15,19 @@ import type {
   FeatureInput,
   FeaturePatch,
   FeatureSummary,
+  HitList,
+  ListItem,
+  ListItemInput,
+  ListItemPatch,
+  ListOrderInput,
   Project,
   ProjectDetail,
   ProjectInput,
   ProjectPatch,
   RespondInput,
 } from "../shared/model";
-import { showError } from "./components/ErrorToast";
+import { dayOf } from "../shared/hitList";
+import { showError } from "./components/Toast";
 
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let res: Response;
@@ -110,6 +116,12 @@ export const useActivity = (projectId?: number) =>
       request<ActivityEvent[]>(projectId ? `/activity?project=${projectId}` : "/activity"),
   });
 
+export const useHitList = (today: string) =>
+  useQuery({
+    queryKey: ["list", today],
+    queryFn: () => request<HitList>(`/list?today=${today}`),
+  });
+
 /** Any change can affect several views, so all of them refresh afterwards. */
 function useChange<Input, Output>(change: (input: Input) => Promise<Output>) {
   const client = useQueryClient();
@@ -150,3 +162,11 @@ export const useRecordDecision = (projectId: number) =>
   useChange((input: DecisionInput) =>
     request<Decision>(`/projects/${projectId}/decisions`, "POST", input),
   );
+export const useAddListItem = () =>
+  useChange((input: ListItemInput) => request<ListItem>("/list", "POST", input));
+export const useUpdateListItem = () =>
+  useChange(({ id, ...patch }: ListItemPatch & { id: number }) =>
+    request<ListItem>(`/list/${id}?today=${dayOf(new Date())}`, "PATCH", patch),
+  );
+export const useReorderList = () =>
+  useChange((input: ListOrderInput) => request<null>("/list/order", "PUT", input));

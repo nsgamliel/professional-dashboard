@@ -83,6 +83,16 @@ export function yourMove(f: Rated): YourMove | null {
       };
 }
 
+/**
+ * Whether a change finished your part of a feature. Changing the AI level doesn't count: it can
+ * hand the feature to Claude, but nothing got done.
+ */
+export function finishesYourPart(before: Rated, after: Rated): boolean {
+  const from = courtOf(before);
+  const to = courtOf({ ...after, aiLevel: before.aiLevel });
+  return from !== to && (from === "you" || to === "nobody");
+}
+
 const MINE: Record<State, string> = {
   idea: "Decide if it's worth planning",
   planning: "Plan it",

@@ -13,6 +13,7 @@ flowchart LR
 
 - `src/shared/model.ts`: the shapes of the data and what counts as valid input
 - `src/shared/rules.ts`: the AI levels, meaning whose court a feature is in and what Claude may do
+- `src/shared/hitList.ts`: when a day starts, and which part of the home page an item belongs in
 - `src/server/service.ts`: every read and change; the only code that touches the database
 - `src/server/api.ts`: the API for the page, where every change is recorded as yours
 - `src/server/mcp.ts`: Claude's connection, where every change is recorded as Claude's
@@ -29,6 +30,16 @@ If Claude had tried to mark it done itself, the service would have refused and t
 ## Noticing changes
 
 Every change adds a numbered entry to the history, so the newest number works as a version for all the data. Checking it reads one row. The service must never change anything without adding an entry, or open pages won't notice. A test in `test/service.test.ts` goes through every kind of change to make sure.
+
+## Leftovers
+
+A hit list item remembers the day of the last list it was on, and nothing moves it overnight. The page works out where it belongs by comparing that day with today:
+
+- Today or later: on that list.
+- The last day that ended with something on its list: "Left from last time".
+- Anything older, or left for later: "Still open".
+
+Every unfinished item is in exactly one of these, so none can go missing. The browser says what day it is, because the server doesn't know your time zone.
 
 ## Safety
 

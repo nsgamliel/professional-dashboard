@@ -13,6 +13,7 @@ import {
   ACTORS,
   AI_LEVELS,
   ASK_KINDS,
+  CATEGORIES,
   DECISION_STATUSES,
   PRIORITIES,
   PROJECT_STATUSES,
@@ -138,9 +139,8 @@ export const events = sqliteTable(
   "events",
   {
     id: id(),
-    projectId: integer("project_id")
-      .notNull()
-      .references(() => projects.id),
+    /** Null for changes outside projects, such as to the hit list. */
+    projectId: integer("project_id").references(() => projects.id),
     featureId: integer("feature_id").references(() => features.id),
     actor: text({ enum: ACTORS }).notNull(),
     text: text().notNull(),
@@ -148,3 +148,26 @@ export const events = sqliteTable(
   },
   (t) => [index("events_feature").on(t.featureId), index("events_project").on(t.projectId)],
 );
+
+/** The hit list. An item stays until it's finished or deleted, whatever day it was for. */
+export const listItems = sqliteTable(
+  "list_items",
+  {
+    id: id(),
+    text: text().notNull(),
+    category: text({ enum: CATEGORIES }).notNull(),
+    featureId: integer("feature_id").references(() => features.id),
+    /** The day of the last list it was on, in your time zone. */
+    day: text().notNull(),
+    later: flag(),
+    position: integer().notNull(),
+    createdAt: text("created_at").notNull(),
+    doneAt: text("done_at"),
+    /** Kept rather than removed, so a delete can be undone. */
+    deletedAt: text("deleted_at"),
+  },
+  (t) => [index("list_items_day").on(t.day), index("list_items_feature").on(t.featureId)],
+);
+
+/** Every day that has had a list, so the last one is known even once its items have moved on. */
+export const listDays = sqliteTable("list_days", { day: text().primaryKey() });
