@@ -26,6 +26,7 @@ import type {
   ProjectPatch,
   RespondInput,
 } from "../shared/model";
+import { dayOf } from "../shared/hitList";
 import { showError } from "./components/Toast";
 
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
@@ -165,7 +166,7 @@ export const useAddListItem = () =>
   useChange((input: ListItemInput) => request<ListItem>("/list", "POST", input));
 export const useUpdateListItem = () =>
   useChange(({ id, ...patch }: ListItemPatch & { id: number }) =>
-    request<ListItem>(`/list/${id}`, "PATCH", patch),
+    request<ListItem>(`/list/${id}?today=${dayOf(new Date())}`, "PATCH", patch),
   );
 export const useReorderList = () =>
   useChange((input: ListOrderInput) => request<null>("/list/order", "PUT", input));

@@ -14,7 +14,8 @@ async function add(page: Page, text: string, category = "Other") {
 // The tests share a database, so each clears the list first.
 test.beforeEach(async ({ request }) => {
   const { items } = await (await request.get("/api/list?today=2000-01-01")).json();
-  for (const { id } of items) await request.patch(`/api/list/${id}`, { data: { deleted: true } });
+  for (const { id } of items)
+    await request.patch(`/api/list/${id}?today=2000-01-01`, { data: { deleted: true } });
 });
 
 async function feature(request: APIRequestContext, title: string) {
@@ -130,6 +131,16 @@ test("drags items into a new order and other categories", async ({ page }) => {
   );
   await expect.poll(() => names("Networking")).toEqual(["First"]);
 
+  // With no pointer, the middle item must win over the list around it.
+  await page.getByRole("button", { name: "Move Third" }).waitFor();
+  for (const text of ["Fourth", "Fifth"]) await add(page, text);
+  await page.getByRole("button", { name: "Move Fifth" }).focus();
+  for (const key of ["Space", "ArrowUp", "Space"]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(300);
+  }
+  await expect.poll(() => names("Other")).toEqual(["Third", "Fifth", "Fourth"]);
+
   const handle = page.getByRole("button", { name: "Move Problem" });
   const before = await names("LeetCode");
   await handle.focus();
@@ -142,6 +153,6 @@ test("drags items into a new order and other categories", async ({ page }) => {
 
   await page.reload();
   await expect.poll(() => names("LeetCode")).toEqual(before.toReversed());
-  expect(await names("Other")).toEqual(["Third"]);
+  expect(await names("Other")).toEqual(["Third", "Fifth", "Fourth"]);
   expect(await names("Networking")).toEqual(["First"]);
 });

@@ -33,11 +33,10 @@ type Order = Record<Category, number[]>;
 const isCategory = (id: UniqueIdentifier): id is Category =>
   (CATEGORIES as readonly UniqueIdentifier[]).includes(id);
 
-/** What the pointer is on, preferring an item to the category around it. */
+/** What the pointer is on, or the nearest thing when it isn't on anything or there is no pointer. */
 const underPointer: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
-  const items = hits.filter((hit) => !isCategory(hit.id));
-  return items.length > 0 ? items : hits.length > 0 ? hits : closestCenter(args);
+  return hits.length > 0 ? hits : closestCenter(args);
 };
 
 /** A day's items by category, which can be dragged into a new order or another category. */
@@ -135,7 +134,7 @@ export function DayList({ day, items }: { day: string; items: ListItem[] }) {
           <section key={category} className="space-y-2" aria-label={LABELS[category]}>
             <h2>{LABELS[category]}</h2>
             <SortableContext items={order[category]} strategy={verticalListSortingStrategy}>
-              <DropList category={category}>
+              <DropList category={category} empty={order[category].length === 0}>
                 {order[category].map((id) => {
                   const item = byId.get(id);
                   return item && <SortableRow key={id} item={item} />;
@@ -163,8 +162,18 @@ export function DayList({ day, items }: { day: string; items: ListItem[] }) {
   );
 }
 
-function DropList({ category, children }: { category: Category; children: ReactNode }) {
-  const { setNodeRef } = useDroppable({ id: category });
+function DropList({
+  category,
+  empty,
+  children,
+}: {
+  category: Category;
+  empty: boolean;
+  children: ReactNode;
+}) {
+  // Only a target once its last item has been dragged out. Otherwise it competes with its items,
+  // and dropping on a list doesn't say where in it.
+  const { setNodeRef } = useDroppable({ id: category, disabled: !empty });
   return (
     <ul
       ref={setNodeRef}

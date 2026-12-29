@@ -22,6 +22,8 @@ const idSchema = z.coerce.number().int().positive();
 
 const you = (c: C) => new Dashboard(c.env.DB, "you");
 const id = (c: C, name = "id") => idSchema.parse(c.req.param(name));
+/** The day it is for you. The server doesn't know your time zone. */
+const today = (c: C) => listItemInput.shape.day.parse(c.req.query("today"));
 const body = async <T extends z.ZodType>(c: C, schema: T): Promise<z.output<T>> =>
   schema.parse(await c.req.json());
 
@@ -62,16 +64,14 @@ export const api = new Hono<{ Bindings: Env }>()
     c.json(await you(c).updateChecklistItem(id(c), await body(c, checklistPatch))),
   )
   .delete("/checklist/:id", async (c) => c.json(await you(c).removeChecklistItem(id(c))))
-  .get("/list", async (c) =>
-    c.json(await you(c).hitList(listItemInput.shape.day.parse(c.req.query("today")))),
-  )
+  .get("/list", async (c) => c.json(await you(c).hitList(today(c))))
   .post("/list", async (c) => c.json(await you(c).addListItem(await body(c, listItemInput)), 201))
   .put("/list/order", async (c) => {
     await you(c).reorderList(await body(c, listOrderInput));
     return c.json(null);
   })
   .patch("/list/:id", async (c) =>
-    c.json(await you(c).updateListItem(id(c), await body(c, listItemPatch))),
+    c.json(await you(c).updateListItem(id(c), await body(c, listItemPatch), today(c))),
   )
   .get("/activity", async (c) => {
     const projectId = c.req.query("project");

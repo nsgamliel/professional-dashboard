@@ -566,7 +566,7 @@ export class Dashboard {
     return row!;
   }
 
-  async updateListItem(id: number, patch: ListItemPatch): Promise<ListItem> {
+  async updateListItem(id: number, patch: ListItemPatch, today: string): Promise<ListItem> {
     this.onlyYou();
     const before = await this.listItem(id);
     if (before.deletedAt && patch.deleted !== false) {
@@ -610,6 +610,8 @@ export class Dashboard {
           .set(set as Partial<ListItem>)
           .where(eq(t.listItems.id, id)),
         ...(newDay ? [this.useDay(patch.day!)] : []),
+        ...(set.deletedAt === null ? [this.useDay(patch.day ?? before.day)] : []),
+        ...(newDay || set.deletedAt ? [this.forgetIfEmpty(before.day, today)] : []),
         ...changes.map((change) => this.event(null, null, change)),
       ]);
     }
@@ -655,6 +657,22 @@ export class Dashboard {
 
   private useDay(day: string) {
     return this.db.insert(t.listDays).values({ day }).onConflictDoNothing();
+  }
+
+  /**
+   * A list that's emptied before its day is over was never used, so it isn't the last list. Past
+   * days still count once their leftovers have moved on.
+   */
+  private forgetIfEmpty(day: string, today: string) {
+    return this.db
+      .delete(t.listDays)
+      .where(
+        and(
+          eq(t.listDays.day, day),
+          gte(t.listDays.day, today),
+          sql`not exists (select 1 from ${t.listItems} where ${t.listItems.day} = ${day} and ${t.listItems.deletedAt} is null)`,
+        ),
+      );
   }
 
   // Helpers

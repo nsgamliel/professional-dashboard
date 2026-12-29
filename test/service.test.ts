@@ -8,6 +8,7 @@ import {
   featureInput,
   type ListItem,
   type ListItemInput,
+  type ListItemPatch,
   listItemInput,
   projectInput,
   respondInput,
@@ -31,6 +32,8 @@ const answer = async (id: number, value: "approve" | "send_back", note?: string)
 };
 const list = (input: Partial<ListItemInput> = {}) =>
   you.addListItem(listItemInput.parse({ text: "Item", day: "2026-01-05", ...input }));
+const edit = (id: number, patch: ListItemPatch, today = "2026-01-05") =>
+  you.updateListItem(id, patch, today);
 const history = async (id: number) =>
   (await you.feature(id)).history.map((e) => `${e.actor} ${e.text}`).toReversed();
 
@@ -263,12 +266,12 @@ it("moves the latest change number on for every kind of change", async () => {
     ["record a decision", () => you.recordDecision(id, decide())],
     ["link a decision", () => you.linkDecision(f.id, 1)],
     ["add to the hit list", () => list({ text: "New" })],
-    ["edit a list item", () => you.updateListItem(listed.id, { text: "Newer" })],
-    ["check a list item", () => you.updateListItem(listed.id, { done: true })],
-    ["leave a list item", () => you.updateListItem(listed.id, { later: true })],
-    ["delete a list item", () => you.updateListItem(listed.id, { deleted: true })],
-    ["undo that", () => you.updateListItem(listed.id, { deleted: false })],
-    ["put it on another day", () => you.updateListItem(listed.id, { day: "2026-01-06" })],
+    ["edit a list item", () => edit(listed.id, { text: "Newer" })],
+    ["check a list item", () => edit(listed.id, { done: true })],
+    ["leave a list item", () => edit(listed.id, { later: true })],
+    ["delete a list item", () => edit(listed.id, { deleted: true })],
+    ["undo that", () => edit(listed.id, { deleted: false })],
+    ["put it on another day", () => edit(listed.id, { day: "2026-01-06" })],
     [
       "reorder the hit list",
       () => you.reorderList({ day: "2026-01-06", category: "other", ids: [listed.id] }),
@@ -312,7 +315,7 @@ describe("the hit list", () => {
     const friday = await list({ text: "Friday", day: "2026-01-02" });
     await list({ text: "Friday, never touched", day: "2026-01-02" });
     const done = await list({ text: "Finished", day: "2026-01-02" });
-    await you.updateListItem(done.id, { done: true });
+    await edit(done.id, { done: true });
     expect(await groups("2026-01-02")).toEqual({
       ...nothing,
       today: ["Friday", "Friday, never touched", "Finished"],
@@ -321,7 +324,7 @@ describe("the hit list", () => {
     const leftovers = ["Friday", "Friday, never touched"];
     expect(await groups("2026-01-05")).toEqual({ ...nothing, leftovers });
 
-    await you.updateListItem(friday.id, { day: "2026-01-05" });
+    await edit(friday.id, { day: "2026-01-05" });
     await list({ text: "Monday", day: "2026-01-05" });
     expect(await groups("2026-01-05")).toEqual({
       ...nothing,
@@ -343,7 +346,7 @@ describe("the hit list", () => {
   it("doesn't bring back older leftovers once the newer ones have moved on", async () => {
     await list({ text: "Old", day: "2026-01-01" });
     const newer = await list({ text: "Newer", day: "2026-01-02" });
-    await you.updateListItem(newer.id, { day: "2026-01-05" });
+    await edit(newer.id, { day: "2026-01-05" });
     expect(await groups("2026-01-05")).toEqual({
       ...nothing,
       today: ["Newer"],
@@ -351,21 +354,36 @@ describe("the hit list", () => {
     });
   });
 
+  it("doesn't count a day whose list was emptied before it was over", async () => {
+    await list({ text: "Monday", day: "2026-01-05" });
+    const moved = await list({ text: "Moved", day: "2026-01-06" });
+    await edit(moved.id, { day: "2026-01-05" });
+    const deleted = await list({ text: "Deleted", day: "2026-01-06" });
+    await edit(deleted.id, { deleted: true });
+    expect(await groups("2026-01-07")).toEqual({ ...nothing, leftovers: ["Monday", "Moved"] });
+    await edit(deleted.id, { deleted: false });
+    expect(await groups("2026-01-07")).toEqual({
+      ...nothing,
+      leftovers: ["Deleted"],
+      stillOpen: ["Monday", "Moved"],
+    });
+  });
+
   it("leaves an item for later until it's put on a list again", async () => {
     const { id } = await list({ text: "Later", day: "2026-01-02" });
-    await you.updateListItem(id, { later: true });
+    await edit(id, { later: true });
     expect(await groups("2026-01-05")).toEqual({ ...nothing, stillOpen: ["Later"] });
-    await you.updateListItem(id, { day: "2026-01-06" });
+    await edit(id, { day: "2026-01-06" });
     expect(await groups("2026-01-05")).toEqual({ ...nothing, tomorrow: ["Later"] });
     expect(await groups("2026-01-06")).toEqual({ ...nothing, today: ["Later"] });
   });
 
   it("can undo a delete", async () => {
     const { id } = await list({ text: "Oops" });
-    await you.updateListItem(id, { deleted: true });
+    await edit(id, { deleted: true });
     expect(await groups("2026-01-05")).toEqual(nothing);
-    await expect(you.updateListItem(id, { text: "Gone" })).rejects.toThrow(/deleted/);
-    await you.updateListItem(id, { deleted: false });
+    await expect(edit(id, { text: "Gone" })).rejects.toThrow(/deleted/);
+    await edit(id, { deleted: false });
     expect(await groups("2026-01-05")).toEqual({ ...nothing, today: ["Oops"] });
   });
 
@@ -422,7 +440,7 @@ describe("the hit list", () => {
     it("never changes the feature from the list", async () => {
       const f = await add(you, projectId, { state: "checking" });
       const item = await list({ featureId: f.id });
-      await you.updateListItem(item.id, { done: true });
+      await edit(item.id, { done: true });
       expect(await you.feature(f.id)).toMatchObject({ state: "checking", updatedAt: f.updatedAt });
     });
 
@@ -430,9 +448,9 @@ describe("the hit list", () => {
       const f = await add(you, projectId);
       const item = await list({ featureId: f.id });
       await expect(list({ featureId: f.id })).rejects.toThrow(/already on/);
-      await you.updateListItem(item.id, { done: true });
+      await edit(item.id, { done: true });
       await list({ featureId: f.id });
-      await expect(you.updateListItem(item.id, { done: false })).rejects.toThrow(/already on/);
+      await expect(edit(item.id, { done: false })).rejects.toThrow(/already on/);
       await you.updateFeature(f.id, { state: "done" });
       await expect(list({ featureId: f.id })).rejects.toThrow(/finished/);
     });
@@ -440,7 +458,9 @@ describe("the hit list", () => {
 
   it("is only yours to change", async () => {
     const { id } = await list();
-    await expect(claude.updateListItem(id, { done: true })).rejects.toThrow(NotAllowed);
+    await expect(claude.updateListItem(id, { done: true }, "2026-01-05")).rejects.toThrow(
+      NotAllowed,
+    );
     await expect(
       claude.addListItem(listItemInput.parse({ text: "x", day: "2026-01-05" })),
     ).rejects.toThrow(NotAllowed);
