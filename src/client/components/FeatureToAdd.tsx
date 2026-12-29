@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { dayAfter } from "../../shared/hitList";
 import type { FeatureSummary, HitList } from "../../shared/model";
 import { useAddListItem, useUpdateListItem } from "../api";
@@ -18,6 +18,8 @@ export function FeatureToAdd({
   day: string;
   today: string;
 }) {
+  // Keeps the day being planned, which is in the address.
+  const { search } = useLocation();
   const add = useAddListItem();
   const update = useUpdateListItem();
   const item = list?.items.find((i) => i.featureId === f.id && !i.doneAt);
@@ -34,7 +36,7 @@ export function FeatureToAdd({
     <div className="flex items-center gap-x-6 gap-y-2 px-4 py-3 max-sm:flex-col max-sm:items-start">
       <div className="min-w-0 grow space-y-1">
         <Link
-          to={`features/${f.id}`}
+          to={{ pathname: `features/${f.id}`, search }}
           state={{ fromList: true }}
           preventScrollReset
           className="block font-medium wrap-anywhere underline-offset-4 hover:underline"

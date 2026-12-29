@@ -193,3 +193,54 @@ test("shows what's in your court and lets you add it to today", async ({ page, r
       .first(),
   ).toBeVisible();
 });
+
+test("fills a day from suggestions", async ({ page, request }) => {
+  const f = await feature(request, "Billing page");
+  await page.clock.setFixedTime(at("2026-04-02"));
+  await request.post("/api/list", { data: { text: "Call the bank", day: "2026-04-01" } });
+  await page.goto("/home/plan");
+  await page.getByRole("button", { name: "Plan tomorrow" }).click();
+  await expect(page.getByText("Friday, April 3")).toBeVisible();
+  const list = page.getByRole("region", { name: "The list" });
+  await expect(list.getByRole("checkbox")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add Call the bank to tomorrow" }).click();
+  await page.getByRole("button", { name: "Add Billing page to tomorrow" }).click();
+  await expect(list.getByRole("checkbox")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /Add Billing page/ })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Tomorrow 2" })).toBeVisible();
+
+  // Looking at a feature keeps the day being planned.
+  await list.getByRole("link", { name: /^Demo/ }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Plan tomorrow" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await request.patch(`/api/features/${f.id}`, { data: { state: "done" } });
+});
+
+test("a double-click adds only the item it was on", async ({ page, request }) => {
+  await page.clock.setFixedTime(at("2026-06-02"));
+  for (const text of ["One", "Two", "Three"]) {
+    await request.post("/api/list", { data: { text, day: "2026-06-01" } });
+  }
+  await page.goto("/home/plan");
+  const list = page.getByRole("region", { name: "The list" });
+  const click = async (name: string) => {
+    await page.getByRole("button", { name }).hover();
+    await page.mouse.down();
+    await page.mouse.up();
+    // Long enough for the next row to move up.
+    await page.waitForTimeout(300);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(500);
+  };
+  await click("Add One to today");
+  await expect(list.getByRole("checkbox")).toHaveCount(1);
+  // Two separate clicks in the same place still add two.
+  await page.getByRole("button", { name: "Add Two to today" }).click();
+  await page.getByRole("button", { name: "Add Three to today" }).click();
+  await expect(list.getByRole("checkbox")).toHaveCount(3);
+});
