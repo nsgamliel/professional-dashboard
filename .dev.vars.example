@@ -1,4 +1,8 @@
 # Copied to .dev.vars by scripts/setup.mjs, which fills in a random token.
-# LOCAL=true lets the server answer without a login. Never set it in production.
+# LOCAL=true turns the login off, and only works on this computer. Never set it on the live site.
 LOCAL=true
 MCP_TOKEN=replace-me
+# Only the live site uses these. They are saved in Cloudflare, never here.
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+GITHUB_USER_ID=

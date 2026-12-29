@@ -29,6 +29,9 @@ import type {
 import { dayOf } from "../shared/hitList";
 import { showError } from "./components/Toast";
 
+/** The login ran out, or you signed out on another device. */
+class SignedOut extends Error {}
+
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -42,9 +45,9 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(
-      (data as { error?: string } | null)?.error ?? `The server answered ${res.status}.`,
-    );
+    const problem =
+      (data as { error?: string } | null)?.error ?? `The server answered ${res.status}.`;
+    throw res.status === 401 ? new SignedOut(problem) : new Error(problem);
   }
   return data as T;
 }
@@ -88,11 +91,20 @@ export function useWatchForChanges() {
   }, [client, latest]);
 }
 
-/** Compares times because isError turns off briefly during each new attempt. */
-export function useIsUnreachable() {
-  const { errorUpdatedAt, dataUpdatedAt } = useLatestChange();
-  return errorUpdatedAt > dataUpdatedAt;
+/** Why nothing can be saved right now, if so. */
+export function useProblem() {
+  const { error, failureReason, errorUpdatedAt, dataUpdatedAt } = useLatestChange();
+  // Compares times because isError turns off briefly during each new attempt.
+  if (errorUpdatedAt <= dataUpdatedAt) return null;
+  return (error ?? failureReason) instanceof SignedOut ? "signed out" : "unreachable";
 }
+
+/** The live site has a login. The copy on this computer doesn't. */
+export const useHasLogin = () =>
+  useQuery({
+    queryKey: ["session"],
+    queryFn: () => request<{ hasLogin: boolean }>("/session"),
+  }).data?.hasLogin ?? false;
 
 export const useProjects = () =>
   useQuery({ queryKey: ["projects"], queryFn: () => request<Project[]>("/projects") });

@@ -18,6 +18,7 @@ import {
   STATES,
 } from "../shared/model";
 import { courtOf, levelOf } from "../shared/rules";
+import { sameSecret } from "./secrets";
 import { Dashboard, NotAllowed, NotFound } from "./service";
 
 const INSTRUCTIONS = `The user's dashboard of projects and features. Keep it current as you work, because the user follows progress here.
@@ -274,17 +275,9 @@ function buildServer(dashboard: Dashboard) {
   return server;
 }
 
-async function sameToken(given: string, expected: string) {
-  // Hashing first makes both sides the same length, which timingSafeEqual needs.
-  const [a, b] = await Promise.all(
-    [given, expected].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))),
-  );
-  return crypto.subtle.timingSafeEqual(a!, b!);
-}
-
 export async function mcp(c: Context<{ Bindings: Env }>) {
   const token = c.req.header("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
-  if (!c.env.MCP_TOKEN || !token || !(await sameToken(token, c.env.MCP_TOKEN))) {
+  if (!c.env.MCP_TOKEN || !token || !(await sameSecret(token, c.env.MCP_TOKEN))) {
     return c.json({ error: "Missing or wrong token" }, 401);
   }
   const transport = new WebStandardStreamableHTTPServerTransport({

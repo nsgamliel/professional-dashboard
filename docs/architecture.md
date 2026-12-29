@@ -14,7 +14,7 @@ flowchart LR
 - `src/shared/model.ts`: the shapes of the data and what counts as valid input
 - `src/shared/rules.ts`: the AI levels, meaning whose court a feature is in and what Claude may do
 - `src/shared/hitList.ts`: when a day starts, and which part of the home page an item belongs in
-- `src/server/service.ts`: every read and change; the only code that touches the database
+- `src/server/service.ts`: every read and change to the dashboard's data
 - `src/server/api.ts`: the API for the page, where every change is recorded as yours
 - `src/server/mcp.ts`: Claude's connection, where every change is recorded as Claude's
 - `src/client/`: the page
@@ -41,8 +41,23 @@ A hit list item remembers the day of the last list it was on, and nothing moves 
 
 Every unfinished item is in exactly one of these, so none can go missing. The browser says what day it is, because the server doesn't know your time zone.
 
+## Signing in
+
+The live site has a login. The copy on your computer has none, because it only answers on that computer.
+
+1. A visitor without a session gets a page with one button, whatever address they asked for.
+2. The button goes to GitHub with two random secrets: one GitHub sends back, and a hash of one that stays in the browser.
+3. GitHub returns to `/auth/callback` with a short-lived code. The server checks that the sign-in started in this browser, then trades the code for the account's ID.
+4. If the ID is yours, the server creates a session: a random secret in a cookie, and only its hash in the database.
+
+- `src/server/index.ts`: the list of open addresses, and the check in front of everything else
+- `src/server/login.ts`: the steps above, and signing out
+- `src/server/sessions.ts`: the only other code that touches the database. Signing in isn't part of the history.
+
 ## Safety
 
-- There is no login yet, so the server only answers on this computer and refuses changes sent from other websites.
-- Claude's connection needs a token, which is created on first run and kept in `.dev.vars`, outside version control.
-- Any program running as you on this computer could still use the page's API as if it were you. The AI levels guard against Claude's mistakes through its own connection, not against a program that ignores it.
+- Everything on the live site needs the login, except the two sign-in addresses and Claude's connection. A new address is protected unless someone adds it to that list.
+- If any login setting is missing, the live site refuses everyone. The setting that turns the login off is ignored anywhere but on this computer.
+- Changes sent from other websites are refused, and the live page can only run its own scripts.
+- Claude's connection needs a token. The local one is created on first run and kept in `.dev.vars`, outside version control. It doesn't open the page's API.
+- On this computer, any program running as you could still use the page's API as if it were you. The AI levels guard against Claude's mistakes through its own connection, not against a program that ignores it.

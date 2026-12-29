@@ -34,8 +34,6 @@ it("refuses changes from other websites", async () => {
   expect(res.status).toBe(403);
 });
 
-it("refuses to run anywhere but locally until there is a login", async () => {
-  const deployed = { ...env, LOCAL: undefined as unknown as string };
-  expect((await app.request("http://localhost/api/projects", {}, deployed)).status).toBe(503);
+it("refuses to turn the login off anywhere but on this computer", async () => {
   expect((await app.request("https://dashboard.example/api/projects", {}, env)).status).toBe(503);
 });

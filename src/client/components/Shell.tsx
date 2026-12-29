@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router";
-import { useWatchForChanges } from "../api";
+import { useProblem, useWatchForChanges } from "../api";
+import { SignOut } from "./SignOut";
 import { Toast } from "./Toast";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { UnreachableNotice } from "./UnreachableNotice";
@@ -14,6 +15,8 @@ const SECTIONS = [
 
 export function Shell() {
   useWatchForChanges();
+  // Hidden rather than removed, so half-typed text is still there after signing in again.
+  const hidden = useProblem() === "signed out" ? "invisible" : "";
   return (
     <div className="min-h-dvh sm:grid sm:grid-cols-[13rem_1fr]">
       <nav
@@ -38,11 +41,14 @@ export function Shell() {
             </li>
           ))}
         </ul>
-        <ThemeSwitch />
+        <div className="flex items-center sm:flex-col sm:items-stretch sm:gap-1">
+          <ThemeSwitch />
+          <SignOut />
+        </div>
       </nav>
       <div className="min-w-0">
         <UnreachableNotice className="top-0 max-sm:top-11" />
-        <main className="px-4 py-6 sm:px-8 sm:py-8">
+        <main className={`px-4 py-6 sm:px-8 sm:py-8 ${hidden}`}>
           <Outlet />
         </main>
       </div>
