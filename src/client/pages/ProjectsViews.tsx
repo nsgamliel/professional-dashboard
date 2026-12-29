@@ -14,8 +14,8 @@ import { CourtMark } from "../components/Court";
 import { FeatureList } from "../components/FeatureList";
 import { Tabs } from "../components/Tabs";
 import { Empty, Field, Loaded, Select } from "../components/ui";
-import { isOpen, isYours } from "../filters";
-import { byPriority, byPriorityThenSize } from "../sorting";
+import { isOpen, isYours, yourCourt } from "../filters";
+import { byPriorityThenSize } from "../sorting";
 
 export function ProjectsLayout() {
   const yours = (useFeatures().data ?? []).filter(isYours).length;
@@ -48,12 +48,8 @@ export function InYourCourt() {
     <>
       <Loaded query={useFeatures()}>
         {(all) => {
-          const yours = all.filter(isYours).sort(byPriority);
-          // Claude is held up by these, so they come first.
-          const waiting = yours.filter((f) => f.ask);
-          const checking = yours.filter((f) => !f.ask && f.state === "checking");
-          const rest = yours.filter((f) => !f.ask && f.state !== "checking");
-          return yours.length === 0 ? (
+          const { waiting, checking, rest } = yourCourt(all);
+          return waiting.length + checking.length + rest.length === 0 ? (
             <Empty title="Nothing is in your court">
               Questions from Claude, plans to approve and work to check will show up here.
             </Empty>

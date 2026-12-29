@@ -3,7 +3,10 @@ import type { ActivityEvent } from "../../shared/model";
 import { useActivity } from "../api";
 import { Empty, Loaded, When } from "./ui";
 
-export function ActivityList({ projectId }: { projectId?: number }) {
+/** The surrounding page needs a `features/:featureId` route. */
+export function ActivityList({ projectId, latest }: { projectId?: number; latest?: number }) {
+  // Under a heading of its own on the home page.
+  const Heading = latest ? "h3" : "h2";
   return (
     <Loaded query={useActivity(projectId)}>
       {(events) =>
@@ -13,9 +16,9 @@ export function ActivityList({ projectId }: { projectId?: number }) {
           </Empty>
         ) : (
           <div className="max-w-3xl space-y-6">
-            {byDay(events).map(([day, list]) => (
+            {byDay(events.slice(0, latest)).map(([day, list]) => (
               <section key={day} className="space-y-2">
-                <h2>{day}</h2>
+                <Heading>{day}</Heading>
                 <ol className="space-y-2">
                   {list.map((e) => (
                     <li key={e.id} className="flex justify-between gap-6">
@@ -45,7 +48,7 @@ export function ActivityList({ projectId }: { projectId?: number }) {
                 </ol>
               </section>
             ))}
-            {events.length === ACTIVITY_LIMIT && (
+            {!latest && events.length === ACTIVITY_LIMIT && (
               <p className="text-muted">Showing the latest {ACTIVITY_LIMIT} changes.</p>
             )}
           </div>

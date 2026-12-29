@@ -1,7 +1,8 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 
 const at = (day: string, time = "10:00") => new Date(`${day}T${time}:00`);
-const row = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
+const row = (page: Page, text: string) =>
+  page.getByRole("listitem").filter({ has: page.getByRole("checkbox", { name: text }) });
 const check = (page: Page, text: string) => page.getByRole("checkbox", { name: text });
 
 async function add(page: Page, text: string, category = "Other") {
@@ -117,6 +118,11 @@ test("drags items into a new order and other categories", async ({ page }) => {
     const box = before ?? (await to().boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
     await page.waitForTimeout(300);
+    if (!before) {
+      // The page can scroll while something is dragged near its edge.
+      const now = (await to().boundingBox())!;
+      await page.mouse.move(now.x + now.width / 2, now.y + now.height / 2, { steps: 5 });
+    }
     await page.mouse.up();
   };
 
@@ -155,4 +161,35 @@ test("drags items into a new order and other categories", async ({ page }) => {
   await expect.poll(() => names("LeetCode")).toEqual(before.toReversed());
   expect(await names("Other")).toEqual(["Third", "Fifth", "Fourth"]);
   expect(await names("Networking")).toEqual(["First"]);
+});
+
+test("shows what's in your court and lets you add it to today", async ({ page, request }) => {
+  const f = await feature(request, "Settings page");
+  const court = page.getByRole("region", { name: "In your court" });
+  await page.clock.setFixedTime(at("2026-05-10"));
+  await page.goto("/home/today");
+  await expect(court.getByRole("listitem").filter({ hasText: "Settings page" })).toContainText(
+    "Review the work",
+  );
+  await page.getByRole("button", { name: "Add Settings page to today" }).click();
+  await expect(check(page, "Settings page")).toBeVisible();
+  await expect(court.getByText("On today's list")).toBeVisible();
+
+  // A leftover moves to today rather than being listed twice.
+  const { items } = await (await request.get("/api/list?today=2000-01-01")).json();
+  await request.patch(`/api/list/${items[0].id}?today=2000-01-01`, { data: { day: "2026-05-09" } });
+  await expect(page.getByRole("heading", { name: "Left from last time" })).toBeVisible();
+  await court.getByRole("button", { name: "Add Settings page to today" }).click();
+  await expect(page.getByRole("heading", { name: "Left from last time" })).toBeHidden();
+  await expect(check(page, "Settings page")).toHaveCount(1);
+
+  await request.patch(`/api/features/${f.id}`, { data: { state: "done" } });
+  await expect(check(page, "Settings page")).toBeChecked();
+  await expect(court.getByText("Settings page")).toBeHidden();
+  await expect(
+    page
+      .getByRole("region", { name: "Recent project activity" })
+      .getByText("Settings page")
+      .first(),
+  ).toBeVisible();
 });
