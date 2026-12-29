@@ -12,7 +12,7 @@ A personal dashboard. Claude builds all of it (the "Autopilot" AI level). Read `
 
 - Never commit to `main`. One branch per feature, named after its ticket: `feat/12-today-list`, `fix/18-note-dates`.
 - Merge only by pull request, after CI passes and a fresh-context review is done.
-- Keep the feature's ticket current in the dashboard as part of the work, through the `dashboard` MCP server.
+- Keep the feature's ticket current in the dashboard as part of the work, through the `dashboard` MCP server (the app has to be running). Never change tickets through `/api`, which records changes as the user's.
 - Every plan links its design decisions (`docs/decisions/`) or says there are none. Accepted decisions are not rewritten; a new one supersedes the old one.
 - This repository is public. No personal data, real contacts, applications, or tokens in code, tests, docs, screenshots or commit messages.
 - Who may change what is decided in `src/shared/rules.ts` and enforced on the server. Don't duplicate those rules elsewhere.

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "dashboard": {
+      "type": "http",
+      "url": "http://127.0.0.1:5180/mcp",
+      "headersHelper": "node scripts/mcp-headers.mjs"
+    }
+  }
+}

@@ -1,0 +1,299 @@
+/** Claude's connection. Every action here is recorded as Claude's and follows the AI levels. */
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { Context } from "hono";
+import { z } from "zod";
+import {
+  AI_LEVELS,
+  checklistInput,
+  decisionInput,
+  type FeatureDetail,
+  type FeatureSummary,
+  featureInput,
+  featurePatch,
+  noteInput,
+  projectInput,
+  projectPatch,
+  STATES,
+} from "../shared/model";
+import { courtOf, levelOf } from "../shared/rules";
+import { Dashboard, NotAllowed, NotFound } from "./service";
+
+const INSTRUCTIONS = `The user's dashboard of projects and features. Keep it current as you work, because the user follows progress here.
+
+Each feature has an AI level that decides who does what:
+- mine: the user builds it. You can only add notes, ask questions and suggest features.
+- learn and review: you plan it, call request_plan_approval, build it once approved, then move it to checking with a note on what changed and how to check it. The user marks it done.
+- autopilot: you run it from idea to done.
+
+States go idea, planning, ready, building, checking, done. Before a feature leaves planning, record or link its significant design decisions, or set noDecisions to true.
+When you need something from the user, use ask_user. That puts the feature in their court.
+A refused change says why. Don't work around it; tell the user or ask them.`;
+
+const project_id = z.number().int().positive();
+const feature_id = z.number().int().positive().describe("The feature's id, not its number");
+
+const READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+const WRITE: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false,
+};
+
+function brief(f: FeatureSummary) {
+  return {
+    id: f.id,
+    number: f.number,
+    title: f.title,
+    project: f.projectName,
+    state: f.state,
+    level: levelOf(f),
+    court: courtOf(f),
+    priority: f.priority,
+    size: f.size,
+    ...(f.suggested && { waitingToBeAccepted: true }),
+    ...(f.ask && { waitingOnAnswerTo: f.ask }),
+  };
+}
+
+function full(f: FeatureDetail) {
+  return {
+    ...brief(f),
+    projectId: f.projectId,
+    description: f.description,
+    doneWhen: f.doneWhen,
+    branch: f.branch,
+    prUrl: f.prUrl,
+    noDecisions: f.noDecisions,
+    checklist: f.checklist.map(({ id, text, done }) => ({ id, text, done })),
+    decisions: f.decisions.map(({ number, title, status, url }) => ({
+      number,
+      title,
+      status,
+      url,
+    })),
+    notes: f.notes.map(({ author, body, createdAt }) => ({ author, body, createdAt })),
+  };
+}
+
+function buildServer(dashboard: Dashboard) {
+  const server = new McpServer(
+    { name: "dashboard", version: "1.0.0" },
+    { instructions: INSTRUCTIONS },
+  );
+
+  function tool<Shape extends z.ZodRawShape>(
+    name: string,
+    annotations: ToolAnnotations,
+    description: string,
+    shape: Shape,
+    run: (input: z.output<z.ZodObject<Shape>>) => Promise<unknown>,
+  ) {
+    // Unknown fields are refused, so a misspelled one can't be silently ignored.
+    const schema: z.ZodObject = z.strictObject(shape);
+    server.registerTool(name, { description, inputSchema: schema, annotations }, async (input) => {
+      try {
+        const result = await run(input as z.output<z.ZodObject<Shape>>);
+        return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+      } catch (error) {
+        if (!(error instanceof NotAllowed || error instanceof NotFound)) {
+          console.error(error);
+          throw new Error("Something went wrong in the dashboard.", { cause: error });
+        }
+        return { isError: true, content: [{ type: "text" as const, text: error.message }] };
+      }
+    });
+  }
+
+  tool("list_projects", READ, "List all projects.", {}, () => dashboard.projects());
+
+  tool(
+    "get_project",
+    READ,
+    "Get one project with its features and design decisions.",
+    { project_id },
+    async (i) => {
+      const { features, ...project } = await dashboard.project(i.project_id);
+      return { ...project, features: features.map(brief) };
+    },
+  );
+
+  tool(
+    "list_features",
+    READ,
+    "List features across all projects, optionally only those in one court, state or project. Use court 'claude' to find what you can work on.",
+    {
+      court: z.enum(["you", "claude"]).optional().describe("'you' means the user"),
+      state: z.enum(STATES).optional(),
+      project_id: project_id.optional(),
+    },
+    async (i) =>
+      (await dashboard.features())
+        .filter(
+          (f) =>
+            f.projectStatus === "active" &&
+            (!i.court || courtOf(f) === i.court) &&
+            (!i.state || f.state === i.state) &&
+            (!i.project_id || f.projectId === i.project_id),
+        )
+        .map(brief),
+  );
+
+  tool(
+    "get_feature",
+    READ,
+    "Get everything about one feature, including notes from the user.",
+    { feature_id },
+    async (i) => full(await dashboard.feature(i.feature_id)),
+  );
+
+  tool(
+    "create_project",
+    WRITE,
+    "Add a project. Only when the user asked for it. Only they can put it on Autopilot.",
+    {
+      name: projectInput.shape.name,
+      goal: projectInput.shape.goal,
+      repoUrl: projectInput.shape.repoUrl,
+      aiLevel: z.enum(AI_LEVELS).default("review"),
+    },
+    (i) => dashboard.createProject({ ...i, status: "active" }),
+  );
+
+  tool(
+    "update_project",
+    WRITE,
+    "Change a project's name, goal, status or repo link.",
+    { project_id, ...projectPatch.omit({ aiLevel: true }).shape },
+    ({ project_id: id, ...patch }) => dashboard.updateProject(id, patch),
+  );
+
+  tool(
+    "create_feature",
+    WRITE,
+    "Add a feature. Outside Autopilot projects it's a suggestion until the user accepts it.",
+    {
+      project_id,
+      ...featureInput.omit({ aiLevel: true, state: true }).shape,
+      state: z.enum(["idea", "planning"]).default("idea"),
+    },
+    async ({ project_id: id, ...input }) =>
+      full(await dashboard.createFeature(id, { ...input, aiLevel: null })),
+  );
+
+  tool(
+    "update_feature",
+    WRITE,
+    "Change a feature's details. Set noDecisions to true when its plan has no significant design decisions.",
+    { feature_id, ...featurePatch.omit({ aiLevel: true, state: true, archived: true }).shape },
+    async ({ feature_id: id, ...patch }) => full(await dashboard.updateFeature(id, patch)),
+  );
+
+  tool(
+    "move_feature",
+    WRITE,
+    "Move a feature to another state, with a note for the user. When moving to checking, the note says what changed and how to check it.",
+    { feature_id, state: z.enum(STATES), note: z.string().trim().max(20_000).optional() },
+    async (i) => {
+      const before = await dashboard.feature(i.feature_id);
+      if (i.state === "checking" && !i.note && levelOf(before) !== "autopilot") {
+        throw new NotAllowed("Add a note that says what changed and how to check it.");
+      }
+      const moved = await dashboard.updateFeature(i.feature_id, { state: i.state });
+      return full(i.note ? await dashboard.addNote(i.feature_id, i.note) : moved);
+    },
+  );
+
+  tool(
+    "archive_feature",
+    WRITE,
+    "Take a feature off the board without finishing it. Autopilot only. Say why in the note.",
+    { feature_id, note: noteInput.shape.body },
+    async (i) => {
+      await dashboard.updateFeature(i.feature_id, { archived: true });
+      return full(await dashboard.addNote(i.feature_id, i.note));
+    },
+  );
+
+  tool(
+    "add_note",
+    WRITE,
+    "Add a dated note to a feature.",
+    { feature_id, note: noteInput.shape.body },
+    async (i) => full(await dashboard.addNote(i.feature_id, i.note)),
+  );
+
+  tool(
+    "add_checklist_item",
+    WRITE,
+    "Add an item to a feature's checklist.",
+    { feature_id, text: checklistInput.shape.text },
+    async (i) => full(await dashboard.addChecklistItem(i.feature_id, i.text)),
+  );
+
+  tool(
+    "check_item",
+    WRITE,
+    "Check or uncheck a checklist item.",
+    { item_id: z.number().int().positive(), done: z.boolean().default(true) },
+    async (i) => full(await dashboard.updateChecklistItem(i.item_id, { done: i.done })),
+  );
+
+  tool(
+    "ask_user",
+    WRITE,
+    "Ask the user a question about a feature. It moves to their court until they answer, and the answer arrives as a note.",
+    { feature_id, question: noteInput.shape.body },
+    async (i) => full(await dashboard.ask(i.feature_id, "question", i.question)),
+  );
+
+  tool(
+    "request_plan_approval",
+    WRITE,
+    "Ask the user to approve a feature's plan. For features in planning at the learn and review levels.",
+    { feature_id, plan: noteInput.shape.body.describe("A short plan in plain words") },
+    async (i) => full(await dashboard.ask(i.feature_id, "approval", i.plan)),
+  );
+
+  tool(
+    "record_decision",
+    WRITE,
+    "Add a significant design decision to a project's log. The full record is a file in the project's repo; link to it with url.",
+    { project_id, feature_id: feature_id.optional(), ...decisionInput.shape },
+    ({ project_id: id, feature_id: featureId, ...input }) =>
+      dashboard.recordDecision(id, input, featureId),
+  );
+
+  tool(
+    "link_decision",
+    WRITE,
+    "Link a feature to a decision already in its project's log.",
+    { feature_id, decision_number: z.number().int().positive() },
+    async (i) => full(await dashboard.linkDecision(i.feature_id, i.decision_number)),
+  );
+
+  return server;
+}
+
+async function sameToken(given: string, expected: string) {
+  // Hashing first makes both sides the same length, which timingSafeEqual needs.
+  const [a, b] = await Promise.all(
+    [given, expected].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))),
+  );
+  return crypto.subtle.timingSafeEqual(a!, b!);
+}
+
+export async function mcp(c: Context<{ Bindings: Env }>) {
+  const token = c.req.header("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
+  if (!c.env.MCP_TOKEN || !token || !(await sameToken(token, c.env.MCP_TOKEN))) {
+    return c.json({ error: "Missing or wrong token" }, 401);
+  }
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  const server = buildServer(new Dashboard(c.env.DB, "claude"));
+  await server.connect(transport);
+  return transport.handleRequest(c.req.raw);
+}

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { api } from "./api";
+import { mcp } from "./mcp";
 import { NotAllowed, NotFound } from "./service";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -19,6 +20,7 @@ app.use("*", async (c, next) => {
 
 app.get("/api/health", (c) => c.json({ ok: true }));
 app.route("/api", api);
+app.all("/mcp", mcp);
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
 app.onError((error, c) => {

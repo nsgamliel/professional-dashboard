@@ -5,7 +5,7 @@ One Cloudflare Worker serves the page, the API behind it, and Claude's connectio
 ```mermaid
 flowchart LR
   You[You, in the browser] -->|/api| API
-  Claude -->|/mcp, coming next| MCP
+  Claude -->|/mcp| MCP
   API --> Service[Service: rules and history]
   MCP --> Service
   Service --> DB[(D1 database)]
@@ -15,6 +15,7 @@ flowchart LR
 - `src/shared/rules.ts`: the AI levels, meaning whose court a feature is in and what Claude may do
 - `src/server/service.ts`: every read and change; the only code that touches the database
 - `src/server/api.ts`: the API for the page, where every change is recorded as yours
+- `src/server/mcp.ts`: Claude's connection, where every change is recorded as Claude's
 - `src/client/`: the page
 
 ## Example: Claude finishes a feature at the Review level
@@ -27,4 +28,6 @@ If Claude had tried to mark it done itself, the service would have refused and t
 
 ## Safety
 
-There is no login yet, so the server only answers on this computer and refuses changes sent from other websites.
+- There is no login yet, so the server only answers on this computer and refuses changes sent from other websites.
+- Claude's connection needs a token, which is created on first run and kept in `.dev.vars`, outside version control.
+- Any program running as you on this computer could still use the page's API as if it were you. The AI levels guard against Claude's mistakes through its own connection, not against a program that ignores it.
