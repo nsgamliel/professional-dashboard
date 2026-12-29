@@ -15,6 +15,13 @@
       "when": 1798515520237,
       "tag": "0001_hit_list",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798572762139,
+      "tag": "0002_login",
+      "breakpoints": true
     }
   ]
 }

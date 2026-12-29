@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router";
 import { useWatchForChanges } from "../api";
+import { SignOut } from "./SignOut";
 import { Toast } from "./Toast";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { UnreachableNotice } from "./UnreachableNotice";
@@ -38,7 +39,10 @@ export function Shell() {
             </li>
           ))}
         </ul>
-        <ThemeSwitch />
+        <div className="flex items-center sm:flex-col sm:items-stretch sm:gap-1">
+          <ThemeSwitch />
+          <SignOut />
+        </div>
       </nav>
       <div className="min-w-0">
         <UnreachableNotice className="top-0 max-sm:top-11" />

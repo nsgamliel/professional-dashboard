@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// Zod can generate code to run faster, which the live site's content policy forbids.
+z.config({ jitless: true });
+
 export const AI_LEVELS = ["mine", "learn", "review", "autopilot"] as const;
 export const STATES = ["idea", "planning", "ready", "building", "checking", "done"] as const;
 export const PROJECT_STATUSES = ["active", "paused", "done"] as const;

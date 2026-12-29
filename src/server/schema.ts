@@ -171,3 +171,11 @@ export const listItems = sqliteTable(
 
 /** Every day that has had a list, so the last one is known even once its items have moved on. */
 export const listDays = sqliteTable("list_days", { day: text().primaryKey() });
+
+/** Devices signed in to the live site. Always empty on this computer, where there is no login. */
+export const loginSessions = sqliteTable("login_sessions", {
+  /** A hash, so a copy of the database can't be used to sign in. */
+  secretHash: text("secret_hash").primaryKey(),
+  createdAt: text("created_at").notNull(),
+  expiresAt: text("expires_at").notNull(),
+});
