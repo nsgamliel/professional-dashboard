@@ -16,4 +16,4 @@ A personal dashboard. Claude builds all of it (the "Autopilot" AI level). Read `
 - Every plan links its design decisions (`docs/decisions/`) or says there are none. Accepted decisions are not rewritten; a new one supersedes the old one.
 - This repository is public. No personal data, real contacts, applications, or tokens in code, tests, docs, screenshots or commit messages.
 - Who may change what is decided in `src/shared/rules.ts` and enforced on the server. Don't duplicate those rules elsewhere.
-- Never edit a migration that has been merged. Add a new one.
+- Never edit a migration that has been merged. Add a new one. It has to work with the code that is already live, because it runs first.

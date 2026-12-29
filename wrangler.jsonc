@@ -17,8 +17,9 @@
     {
       "binding": "DB",
       "database_name": "dashboard",
-      // Placeholder until the move to Cloudflare. Local development ignores it.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3372bb2a-558b-423c-8d75-9305e9581889",
+      // The local database's file is named after this. Changing it would make your data seem gone.
+      "preview_database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations",
     },
   ],
