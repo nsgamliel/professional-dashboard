@@ -31,7 +31,7 @@ import { inheritableLevels } from "./FeatureForm";
 /** One feature, opened over the page it was chosen from. */
 export function FeaturePanel() {
   const { featureId } = useParams();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
   const navigate = useNavigate();
   const query = useFeature(Number(featureId));
   const f = query.data;
@@ -40,7 +40,11 @@ export function FeaturePanel() {
       side
       key={featureId}
       title={f ? `${f.number} ${f.title}` : "Feature"}
-      onClose={() => void navigate({ pathname: "..", search }, { preventScrollReset: true })}
+      onClose={() => {
+        // Going back, when there's a list to go back to, keeps the browser's history tidy.
+        if (state?.fromList) void navigate(-1);
+        else void navigate({ pathname: "..", search }, { replace: true, preventScrollReset: true });
+      }}
     >
       <Loaded query={query}>{(feature) => <Feature feature={feature} />}</Loaded>
     </Dialog>
@@ -143,6 +147,7 @@ function Feature({ feature: f }: { feature: FeatureDetail }) {
 /** Whose court it's in and, when it's yours, the buttons to hand it back. */
 function YourMove({ feature: f }: { feature: FeatureDetail }) {
   const respond = useRespond(f.id);
+  const addNote = useAddNote(f.id);
   const [note, setNote] = useState("");
   const court = courtOf(f);
   const move = yourMove(f);
@@ -161,33 +166,43 @@ function YourMove({ feature: f }: { feature: FeatureDetail }) {
         </p>
       </div>
       {f.ask && <p className="whitespace-pre-wrap wrap-anywhere">{f.ask}</p>}
-      {move?.approve && (
+      {/* Stays while there's something in it, even if the feature moves on in the meantime. */}
+      {(move?.approve || note) && (
         <>
           <textarea
             aria-label="Note for Claude"
             placeholder={
-              move.noteFor.includes("approve")
+              move?.noteFor.includes("approve")
                 ? "Your answer"
-                : move.noteFor.length > 0
+                : move?.noteFor.length
                   ? "Note for Claude (needed to send it back)"
                   : "Note for Claude (optional)"
             }
             rows={2}
             data-unsaved={!!note.trim()}
-            readOnly={respond.isPending}
+            readOnly={respond.isPending || addNote.isPending}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className={inputClass}
           />
           <div className="flex flex-wrap gap-2">
-            <Button
-              look="primary"
-              disabled={needsNote("approve")}
-              onClick={() => answer("approve")}
-            >
-              {move.approve}
-            </Button>
-            {move.sendBack && (
+            {move?.approve ? (
+              <Button
+                look="primary"
+                disabled={needsNote("approve")}
+                onClick={() => answer("approve")}
+              >
+                {move.approve}
+              </Button>
+            ) : (
+              <Button
+                disabled={addNote.isPending || !note.trim()}
+                onClick={() => addNote.mutate(note, { onSuccess: () => setNote("") })}
+              >
+                Save as a note
+              </Button>
+            )}
+            {move?.sendBack && (
               <Button disabled={needsNote("send_back")} onClick={() => answer("send_back")}>
                 {move.sendBack}
               </Button>
@@ -356,10 +371,10 @@ function AddBox({
 
 function EditTitle({ feature: f }: { feature: FeatureDetail }) {
   const update = useUpdateFeature(f.id);
-  const [open, setOpen] = useState(false);
-  if (!open) {
+  const [title, setTitle] = useState<string | null>(null);
+  if (title === null) {
     return (
-      <Button look="quiet" onClick={() => setOpen(true)}>
+      <Button look="quiet" onClick={() => setTitle(f.title)}>
         Rename this feature
       </Button>
     );
@@ -369,14 +384,14 @@ function EditTitle({ feature: f }: { feature: FeatureDetail }) {
       className="flex w-full gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        const title = String(new FormData(e.currentTarget).get("title"));
-        update.mutate({ title }, { onSuccess: () => setOpen(false) });
+        update.mutate({ title }, { onSuccess: () => setTitle(null) });
       }}
     >
       <input
-        name="title"
         aria-label="Title"
-        defaultValue={f.title}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        data-unsaved={title !== f.title}
         required
         className={inputClass}
       />

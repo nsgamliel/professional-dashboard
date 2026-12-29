@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, Outlet } from "react-router";
 import type { DecisionInput, DecisionWithFeatures } from "../../shared/model";
 import { useRecordDecision } from "../api";
 import { ActivityList } from "../components/ActivityList";
@@ -7,7 +7,12 @@ import { Button, Dialog, Empty, ExternalLink, Field, inputClass, Select } from "
 import { useCurrentProject } from "./ProjectPage";
 
 export function ProjectHistory() {
-  return <ActivityList projectId={useCurrentProject().id} />;
+  return (
+    <>
+      <ActivityList projectId={useCurrentProject().id} />
+      <Outlet />
+    </>
+  );
 }
 
 export function Decisions() {
@@ -22,7 +27,7 @@ export function Decisions() {
       ) : (
         <ol className="space-y-5">
           {decisions.map((d) => (
-            <DecisionItem key={d.id} decision={d} all={decisions} projectId={id} />
+            <DecisionItem key={d.id} decision={d} all={decisions} />
           ))}
         </ol>
       )}
@@ -30,6 +35,7 @@ export function Decisions() {
       {adding && (
         <DecisionForm projectId={id} decisions={decisions} onClose={() => setAdding(false)} />
       )}
+      <Outlet />
     </div>
   );
 }
@@ -37,11 +43,9 @@ export function Decisions() {
 function DecisionItem({
   decision: d,
   all,
-  projectId,
 }: {
   decision: DecisionWithFeatures;
   all: DecisionWithFeatures[];
-  projectId: number;
 }) {
   const replacement = all.find((other) => other.id === d.supersededById);
   return (
@@ -66,7 +70,9 @@ function DecisionItem({
             {d.features.map((f) => (
               <li key={f.id}>
                 <Link
-                  to={`/projects/${projectId}/features/${f.id}`}
+                  to={`features/${f.id}`}
+                  state={{ fromList: true }}
+                  preventScrollReset
                   className="text-court underline-offset-4 hover:underline"
                 >
                   {f.number} {f.title}
@@ -112,6 +118,7 @@ function DecisionForm({
     <Dialog title="Record a decision" onClose={onClose}>
       <form
         className="space-y-4"
+        data-unsaved={!!(form.title || form.summary || form.url)}
         onSubmit={(e) => {
           e.preventDefault();
           record.mutate(form, { onSuccess: onClose });

@@ -139,6 +139,7 @@ function FeatureCard({ feature: f }: { feature: FeatureSummary }) {
   return (
     <Link
       to={`features/${f.id}`}
+      state={{ fromList: true }}
       preventScrollReset
       className="block space-y-2 rounded-md border border-line bg-surface p-3 hover:border-court"
     >

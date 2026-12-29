@@ -27,7 +27,9 @@ export function ActivityList({ projectId }: { projectId?: number }) {
                           {projectId === undefined && e.featureId && ": "}
                           {e.featureId && (
                             <Link
-                              to={`/projects/${e.projectId}/features/${e.featureId}`}
+                              to={`features/${e.featureId}`}
+                              state={{ fromList: true }}
+                              preventScrollReset
                               className="text-court underline-offset-4 hover:underline"
                             >
                               {e.featureTitle}

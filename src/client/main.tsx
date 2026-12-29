@@ -38,7 +38,7 @@ const router = createBrowserRouter([
           { path: "/projects", element: <AllProjects /> },
           { path: "/projects/court", element: <InYourCourt />, children: [featurePanel] },
           { path: "/projects/pick", element: <PickSomething />, children: [featurePanel] },
-          { path: "/projects/activity", element: <Activity /> },
+          { path: "/projects/activity", element: <Activity />, children: [featurePanel] },
         ],
       },
       {
@@ -47,8 +47,8 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="board" replace /> },
           { path: "board", element: <Board />, children: [featurePanel] },
-          { path: "decisions", element: <Decisions /> },
-          { path: "history", element: <ProjectHistory /> },
+          { path: "decisions", element: <Decisions />, children: [featurePanel] },
+          { path: "history", element: <ProjectHistory />, children: [featurePanel] },
           // A short address for links from elsewhere.
           { path: "features/:featureId", element: <ToBoard /> },
         ],

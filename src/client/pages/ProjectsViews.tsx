@@ -103,7 +103,12 @@ export function PickSomething() {
       <Loaded query={useFeatures()}>
         {(all) => {
           const open = all.filter(isOpen).sort(byPriorityThenSize);
-          const projects = new Map(open.map((f) => [String(f.projectId), f.projectName]));
+          // Keeps the chosen project in the menu when its last open feature is finished.
+          const projects = new Map(
+            all
+              .filter((f) => isOpen(f) || String(f.projectId) === get("project"))
+              .map((f) => [String(f.projectId), f.projectName]),
+          );
           const matches = open.filter(
             (f) =>
               (!get("size") || f.size === get("size")) &&
@@ -175,5 +180,10 @@ export function PickSomething() {
 }
 
 export function Activity() {
-  return <ActivityList />;
+  return (
+    <>
+      <ActivityList />
+      <Outlet />
+    </>
+  );
 }

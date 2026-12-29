@@ -13,6 +13,7 @@ export function FeatureList({ features }: { features: FeatureSummary[] }) {
         <li key={f.id}>
           <Link
             to={{ pathname: `features/${f.id}`, search }}
+            state={{ fromList: true }}
             preventScrollReset
             className="grid gap-x-8 gap-y-1.5 px-5 py-3.5 outline-offset-[-3px] hover:bg-page md:grid-cols-[1fr_17rem] md:items-center"
           >

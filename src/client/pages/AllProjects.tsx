@@ -74,7 +74,8 @@ function ProjectRow({
   features: FeatureSummary[] | undefined;
 }) {
   const features = loaded ?? [];
-  const yours = features.filter((f) => courtOf(f) === "you").length;
+  const yours =
+    project.status === "active" ? features.filter((f) => courtOf(f) === "you").length : 0;
   const counts = STATES.map((state) => ({
     state,
     count: features.filter((f) => f.state === state).length,

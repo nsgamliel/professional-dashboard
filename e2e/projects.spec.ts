@@ -138,4 +138,29 @@ test.describe("while Claude is changing things too", () => {
     await page.getByText("1 archived").click();
     await expect(page.getByRole("link", { name: /Together/ })).toBeVisible();
   });
+
+  test("never closes on you, however you try to leave", async ({ page, request }) => {
+    await page.getByRole("link", { name: /Together/ }).click();
+    const note = page.getByRole("textbox", { name: "Note for Claude" });
+    await note.fill("Keep me");
+    let asked = 0;
+    page.on("dialog", (d) => {
+      asked++;
+      void d.dismiss();
+    });
+    for (let i = 1; i <= 4; i++) {
+      await page.keyboard.press("Escape");
+      await expect.poll(() => asked).toBe(i);
+      await expect(note).toBeVisible();
+    }
+    await page.evaluate(() => history.back());
+    await expect.poll(() => asked).toBe(5);
+    await expect(note).toHaveValue("Keep me");
+
+    // Claude's turn now, so there's nothing to answer, but the text can still be saved.
+    await request.patch(`${api}/features/${feature.id}`, { data: { state: "building" } });
+    await page.getByRole("button", { name: "Save as a note" }).click();
+    await expect(note).toBeHidden();
+    await expect(page.getByText("Keep me")).toBeVisible();
+  });
 });

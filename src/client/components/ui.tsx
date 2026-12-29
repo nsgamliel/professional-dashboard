@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useBlocker } from "react-router";
 import { ErrorToast } from "./ErrorToast";
 
 const BUTTONS = {
@@ -87,8 +88,8 @@ function returnFocus(opener: Element | null) {
 }
 
 /**
- * A modal dialog. Escape, Close and a click outside all close it, but ask first if anything
- * inside is marked data-unsaved.
+ * A modal dialog. Escape, Close, a click outside and the browser's Back button all close it, but
+ * ask first if anything inside is marked data-unsaved.
  */
 export function Dialog({
   title,
@@ -113,9 +114,30 @@ export function Dialog({
     };
   }, []);
 
+  const hasUnsaved = () => !!ref.current?.querySelector('[data-unsaved="true"]');
+  const mayDiscard = () => !hasUnsaved() || window.confirm("Discard what you typed?");
+
+  // Set once closing is agreed, so leaving the page doesn't ask a second time.
+  const closing = useRef(false);
+  const blocker = useBlocker(
+    // Only Back and Forward. Other navigation comes from finishing what the dialog is for.
+    ({ historyAction }) => historyAction === "POP" && !closing.current && !mayDiscard(),
+  );
+  useEffect(() => {
+    if (blocker.state === "blocked") blocker.reset();
+  }, [blocker]);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (ref.current?.querySelector('[data-unsaved="true"]')) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
   function close() {
-    const unsaved = ref.current!.querySelector('[data-unsaved="true"]');
-    if (!unsaved || window.confirm("Discard what you typed?")) onClose();
+    if (!mayDiscard()) return;
+    closing.current = true;
+    onClose();
   }
   function closeIfOutside(e: MouseEvent<HTMLDialogElement>) {
     const box = ref.current!.getBoundingClientRect();
@@ -134,6 +156,12 @@ export function Dialog({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      onKeyDown={(e) => {
+        // Handled here because browsers close a dialog on repeated Escapes whatever onCancel says.
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        close();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         close();

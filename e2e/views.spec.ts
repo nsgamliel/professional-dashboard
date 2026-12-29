@@ -38,6 +38,16 @@ test("narrows down what to work on, and keeps the filters", async ({ page, reque
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByLabel("Size")).toHaveValue("small");
+
+  // Finishing a project's last open feature leaves a filter you can still see and clear.
+  await page.goto(`/projects/pick?project=${project.id}`);
+  for (const f of await (await request.get("/api/features")).json()) {
+    if (f.projectId === project.id) {
+      await request.patch(`/api/features/${f.id}`, { data: { state: "done" } });
+    }
+  }
+  await expect(page.getByText("Nothing matches")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue(String(project.id));
 });
 
 test("leaves paused projects out of both lists", async ({ page, request }) => {
@@ -72,4 +82,6 @@ test("records decisions, shows what replaced them, and keeps a history", async (
   await page.getByRole("link", { name: "History" }).click();
   await page.getByRole("link", { name: "First feature" }).first().click();
   await expect(page.getByRole("dialog", { name: /First feature/ })).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/history$/);
 });
