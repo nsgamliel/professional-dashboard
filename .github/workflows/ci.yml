@@ -47,6 +47,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The build needs these generated types, which aren't in version control.
+      - run: npm run types
       - run: npm run build
       - run: npm run deploy
         env:
