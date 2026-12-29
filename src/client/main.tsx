@@ -11,6 +11,7 @@ import { FeaturePanel } from "./pages/FeaturePanel";
 import { HomeLayout, Today, Tomorrow } from "./pages/Home";
 import { Board, ProjectPage } from "./pages/ProjectPage";
 import { Activity, InYourCourt, PickSomething, ProjectsLayout } from "./pages/ProjectsViews";
+import { Plan } from "./pages/Plan";
 import { Decisions, ProjectHistory } from "./pages/ProjectTabs";
 
 const featurePanel = { path: "features/:featureId", element: <FeaturePanel /> };
@@ -31,6 +32,7 @@ const router = createBrowserRouter([
         children: [
           { path: "/home/today", element: <Today />, children: [featurePanel] },
           { path: "/home/tomorrow", element: <Tomorrow />, children: [featurePanel] },
+          { path: "/home/plan", element: <Plan />, children: [featurePanel] },
         ],
       },
       {

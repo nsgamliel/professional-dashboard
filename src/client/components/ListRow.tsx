@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { dayAfter } from "../../shared/hitList";
 import type { ListItem, ListItemPatch } from "../../shared/model";
 import { courtOf, yourMove } from "../../shared/rules";
@@ -97,6 +97,8 @@ export function ListRow({
 }
 
 function LinkedFeature({ item }: { item: ListItem }) {
+  // Keeps the day being planned, which is in the address.
+  const { search } = useLocation();
   const feature = (useFeatures().data ?? []).find((f) => f.id === item.featureId);
   if (!feature) return null;
   const move = yourMove(feature);
@@ -104,7 +106,7 @@ function LinkedFeature({ item }: { item: ListItem }) {
   return (
     <span className="block">
       <Link
-        to={`features/${feature.id}`}
+        to={{ pathname: `features/${feature.id}`, search }}
         state={{ fromList: true }}
         preventScrollReset
         className="font-medium text-court underline-offset-4 hover:underline"

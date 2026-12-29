@@ -1,15 +1,14 @@
-import type { ReactNode } from "react";
 import { Link, Outlet } from "react-router";
 import { dayAfter, groupItems } from "../../shared/hitList";
 import type { ListItem } from "../../shared/model";
-import { useFeatures, useHitList, useUpdateListItem } from "../api";
+import { useFeatures, useHitList } from "../api";
 import { ActivityList } from "../components/ActivityList";
 import { AddItem } from "../components/AddItem";
 import { DayList } from "../components/DayList";
 import { FeatureToAdd } from "../components/FeatureToAdd";
-import { ListRow } from "../components/ListRow";
 import { Tabs } from "../components/Tabs";
-import { Button, Empty, Loaded, When } from "../components/ui";
+import { Waiting } from "../components/Waiting";
+import { Empty, Loaded } from "../components/ui";
 import { yourCourt } from "../filters";
 import { longDate, useToday } from "../today";
 
@@ -25,6 +24,7 @@ export function HomeLayout() {
         tabs={[
           { to: "/home/today", label: "Today" },
           { to: "/home/tomorrow", label: `Tomorrow ${tomorrow}` },
+          { to: "/home/plan", label: "Plan" },
         ]}
       />
       <Outlet />
@@ -43,18 +43,34 @@ export function Today() {
             <div className="space-y-8">
               <Progress items={items} stillOpen={stillOpen.length} />
               {leftovers.length > 0 && (
-                <Waiting title="Left from last time" items={leftovers} today={today} canWait />
+                <Waiting
+                  title="Left from last time"
+                  items={leftovers}
+                  day={today}
+                  today={today}
+                  canWait
+                />
               )}
               {items.length > 0 ? (
                 <DayList day={today} items={items} />
               ) : (
                 <Empty title="Nothing on today's list yet">
-                  Add what you want to get done today.
+                  Add what you want to get done today, or{" "}
+                  <Link to="/home/plan" className="text-court underline underline-offset-4">
+                    plan it from suggestions
+                  </Link>
+                  .
                 </Empty>
               )}
               <AddItem day={today} items={list.items} />
               {stillOpen.length > 0 && (
-                <Waiting id="still-open" title="Still open" items={stillOpen} today={today} />
+                <Waiting
+                  id="still-open"
+                  title="Still open"
+                  items={stillOpen}
+                  day={today}
+                  today={today}
+                />
               )}
             </div>
           );
@@ -151,63 +167,5 @@ function Progress({ items, stillOpen }: { items: ListItem[]; stillOpen: number }
         </div>
       )}
     </div>
-  );
-}
-
-/** Unfinished items that aren't on a list. They stay until they're finished or deleted. */
-function Waiting({
-  id,
-  title,
-  items,
-  today,
-  canWait = false,
-}: {
-  id?: string;
-  title: ReactNode;
-  items: ListItem[];
-  today: string;
-  /** Whether they can be moved on to "Still open". */
-  canWait?: boolean;
-}) {
-  const update = useUpdateListItem();
-  return (
-    <section id={id} className="scroll-mt-16 space-y-2">
-      <h2>{title}</h2>
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
-        {items.map((item) => (
-          <li key={item.id}>
-            <ListRow
-              item={item}
-              note={
-                <span className="block">
-                  Since <When at={item.createdAt} />
-                </span>
-              }
-              actions={
-                <>
-                  <Button
-                    className="text-sm"
-                    aria-label={`Add ${item.text} to today`}
-                    onClick={() => update.mutate({ id: item.id, day: today })}
-                  >
-                    Add to today
-                  </Button>
-                  {canWait && (
-                    <Button
-                      look="quiet"
-                      className="text-sm"
-                      aria-label={`Leave ${item.text} for later`}
-                      onClick={() => update.mutate({ id: item.id, later: true })}
-                    >
-                      Later
-                    </Button>
-                  )}
-                </>
-              }
-            />
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

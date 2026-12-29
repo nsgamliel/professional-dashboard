@@ -48,7 +48,7 @@ One short record per significant decision, kept in the project's repo. Every fea
 - **Today** is a hit list you fill yourself, for today or tomorrow. Items can be linked to something in the dashboard or typed in freely.
 - Items are grouped into Projects, Applications, LeetCode, Networking and Other, and can be dragged into a new order or another category.
 - Finishing your part of a linked feature checks its item off. Checking an item never changes the feature.
-- A **Plan** view suggests things such as items in your court. Nothing joins the list unless you add it.
+- A **Plan** view goes through everything unfinished first, then suggests what is in your court and your other open features. Nothing joins the list unless you add it.
 - When everything on today's list is checked off, you are done for the day. A new day starts at 4 a.m.
 - An unfinished item stays until you finish or delete it:
   - "Left from last time", at the top, has what's left from your last list.
