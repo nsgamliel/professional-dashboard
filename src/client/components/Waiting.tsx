@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ListItem } from "../../shared/model";
 import { useUpdateListItem } from "../api";
+import { ignoreDoubleClick } from "../ignoreDoubleClick";
 import { ListRow } from "./ListRow";
 import { Button, When } from "./ui";
 
@@ -27,7 +28,10 @@ export function Waiting({
   return (
     <section id={id} className="scroll-mt-16 space-y-2">
       <h2>{title}</h2>
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+      <ul
+        onClickCapture={ignoreDoubleClick}
+        className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface"
+      >
         {items.map((item) => (
           <li key={item.id}>
             <ListRow

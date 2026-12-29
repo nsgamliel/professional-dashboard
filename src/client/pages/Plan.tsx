@@ -9,6 +9,7 @@ import { FeatureToAdd } from "../components/FeatureToAdd";
 import { Waiting } from "../components/Waiting";
 import { Button, Empty, Loaded } from "../components/ui";
 import { isOpen, isYours, yourCourt } from "../filters";
+import { ignoreDoubleClick } from "../ignoreDoubleClick";
 import { byPriorityThenSize } from "../sorting";
 import { longDate, useToday } from "../today";
 
@@ -91,7 +92,10 @@ function Suggestions({ list, day, today }: { list: HitList; day: string; today: 
           some.length > 0 && (
             <section aria-label={title} className="space-y-2">
               <h2>{title}</h2>
-              <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+              <ul
+                onClickCapture={ignoreDoubleClick}
+                className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface"
+              >
                 {some.map((f) => (
                   <li key={f.id}>
                     <FeatureToAdd feature={f} list={list} day={day} today={today} />

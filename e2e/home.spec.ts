@@ -219,3 +219,28 @@ test("fills a day from suggestions", async ({ page, request }) => {
   );
   await request.patch(`/api/features/${f.id}`, { data: { state: "done" } });
 });
+
+test("a double-click adds only the item it was on", async ({ page, request }) => {
+  await page.clock.setFixedTime(at("2026-06-02"));
+  for (const text of ["One", "Two", "Three"]) {
+    await request.post("/api/list", { data: { text, day: "2026-06-01" } });
+  }
+  await page.goto("/home/plan");
+  const list = page.getByRole("region", { name: "The list" });
+  const click = async (name: string) => {
+    await page.getByRole("button", { name }).hover();
+    await page.mouse.down();
+    await page.mouse.up();
+    // Long enough for the next row to move up.
+    await page.waitForTimeout(300);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(500);
+  };
+  await click("Add One to today");
+  await expect(list.getByRole("checkbox")).toHaveCount(1);
+  // Two separate clicks in the same place still add two.
+  await page.getByRole("button", { name: "Add Two to today" }).click();
+  await page.getByRole("button", { name: "Add Three to today" }).click();
+  await expect(list.getByRole("checkbox")).toHaveCount(3);
+});
