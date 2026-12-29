@@ -19,6 +19,16 @@ Open http://127.0.0.1:5180. The database is created on first run and lives in `.
 
 Claude Code sessions opened in this folder can manage tickets through `.mcp.json` while the app is running. Claude Code asks you to approve the connection the first time.
 
+## Backups
+
+The database is backed up to `backups/` when the app starts, every hour while it runs, and when it stops. The folder stays on this computer and out of version control.
+
+```sh
+npm run db:restore                 # list the backups
+npm run db:restore -- <name>       # put one back, with the app stopped
+npm run db:trial-move              # check that the data can move to a new database
+```
+
 ## Check it
 
 ```bash

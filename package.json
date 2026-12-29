@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/setup.mjs && npm run db:migrate && vite",
+    "dev": "node scripts/dev.mjs",
     "build": "tsc -b && vite build",
     "typecheck": "npm run types && tsc -b",
     "types": "wrangler types --env-file .dev.vars.example",
@@ -14,7 +14,9 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply dashboard --local",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e"
+    "db:restore": "node scripts/restore.mjs",
+    "db:trial-move": "node scripts/trial-move.mjs",
+    "check": "npm run typecheck && npm run lint && npm test && npm run db:trial-move -- --sample && npm run build && npm run test:e2e"
   },
   "dependencies": {
     "@fontsource-variable/schibsted-grotesk": "^6.0.1",
