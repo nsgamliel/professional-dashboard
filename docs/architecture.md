@@ -16,6 +16,7 @@ flowchart LR
 - `src/shared/applications.ts`: which applications need you, and when two links are the same job
 - `src/shared/hitList.ts`: when a day starts, and which part of the home page an item belongs in
 - `src/server/service.ts`: every read and change to the dashboard's data
+- `src/server/jobLink.ts`: reads job links on other websites, within limits
 - `src/server/api.ts`: the API for the page, where every change is recorded as yours
 - `src/server/mcp.ts`: Claude's connection, where every change is recorded as Claude's
 - `src/client/`: the page
@@ -60,5 +61,6 @@ The live site has a login. The copy on your computer has none, because it only a
 - Everything on the live site needs the login, except the two sign-in addresses and Claude's connection. A new address is protected unless someone adds it to that list.
 - If any login setting is missing, the live site refuses everyone. The setting that turns the login off is ignored anywhere but on this computer.
 - Changes sent from other websites are refused, and the live page can only run its own scripts.
+- Looking up a job link makes the server visit an address someone pasted. It only visits public websites, stops after 1 MB or 8 seconds, and passes on four short details ([decision 13](decisions/0013-read-job-links-on-the-server.md)).
 - Claude's connection needs a token, which doesn't open the page's API. The local one is created on first run and kept in `.dev.vars`. The live one is made by `npm run live:token` and kept in Cloudflare and in `.live-token`. Both files are outside version control.
 - A program running as you on this computer could read `.live-token` and act as Claude, or use the Cloudflare sign-in to change the live database directly. The AI levels guard against Claude's mistakes through its own connection, not against a program that ignores it.
