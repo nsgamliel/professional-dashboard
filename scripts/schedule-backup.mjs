@@ -28,7 +28,8 @@ if (process.argv.includes("--remove")) {
   const message = "This week's dashboard backup failed. Ask Claude to check it.";
   const notify = `display notification "${message}" with title "Dashboard"`;
   const command = ["/bin/sh", "-c", 'date; "$0" "$1" || osascript -e "$2"', node, script, notify];
-  // Sundays at noon, or on waking if the Mac was asleep then.
+  // Sundays at noon, or on waking if the Mac was asleep then. Without the minute, it would run
+  // every minute from 12:00 to 12:59.
   writeFileSync(
     plist,
     `<?xml version="1.0" encoding="UTF-8"?>
@@ -40,7 +41,7 @@ if (process.argv.includes("--remove")) {
   <array>${command.map((part) => `<string>${xml(part)}</string>`).join("")}</array>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>${xml(dirname(node))}:/usr/bin:/bin</string></dict>
-  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>12</integer></dict>
+  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict>
   <key>StandardOutPath</key><string>${xml(log)}</string>
   <key>StandardErrorPath</key><string>${xml(log)}</string>
 </dict>

@@ -2,17 +2,17 @@
 // npm run live:restore -- <file> --replace-live-data    replaces everything on the live site
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { BACKUPS, backupLive, countRows, LIVE_BACKUP, replaceLive } from "./database.mjs";
+import { BACKUPS, backupLive, countRows, LIVE_BACKUP, replaceLive, stamp } from "./database.mjs";
 
 const [file = LIVE_BACKUP, confirmed] = process.argv.slice(2);
-// Never the file being restored, which can be the only good copy.
-const before = join(BACKUPS, "live-before-restore.sqlite");
-if (!existsSync(file) || file.endsWith("live-before-restore.sqlite")) {
-  console.error(`Can't restore ${file}. If it's the copy from before a restore, rename it first.`);
+if (!existsSync(file)) {
+  console.error(`There is no file ${file}.`);
   process.exitCode = 1;
 } else {
   console.log(`${file} has:`, countRows(file));
   if (confirmed === "--replace-live-data") {
+    // A new file every time, so restoring twice can't lose what was there at the start.
+    const before = join(BACKUPS, `live-before-restore-${stamp(new Date())}.sqlite`);
     backupLive(before);
     console.log(`What the live site has now is saved in ${before}`);
     replaceLive(file);

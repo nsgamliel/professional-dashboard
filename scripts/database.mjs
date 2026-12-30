@@ -115,14 +115,21 @@ export function stamp(date) {
 /**
  * Downloads the live database into a file, replacing the last copy only once the new one is
  * complete. Sign-ins are left out: restoring them could let a lost phone back in.
+ * An empty database never replaces a copy with rows, which may be all that is left of them.
  */
 export function backupLive(file = LIVE_BACKUP, database = "dashboard") {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   inTemp((temp) => {
-    copyFileSync(downloadLive(temp, database), `${file}.partial`);
+    const copy = downloadLive(temp, database);
+    if (existsSync(file) && hasRows(file) && !hasRows(copy)) {
+      throw new Error(`The live database is empty, so ${file} was kept.`);
+    }
+    copyFileSync(copy, `${file}.partial`);
     renameSync(`${file}.partial`, file);
   });
 }
+
+const hasRows = (file) => Object.values(countRows(file)).some((n) => n > 0);
 
 /** Downloads the live database into a folder, and returns the file. */
 function downloadLive(folder, database) {
