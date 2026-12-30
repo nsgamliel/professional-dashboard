@@ -23,6 +23,7 @@ beforeEach(async () => {
       "delete from application_notes",
       "delete from events where application_id is not null",
       "delete from applications",
+      "delete from job_searches",
     ].map((sql) => env.DB.prepare(sql)),
   );
 });
@@ -167,10 +168,37 @@ it("moves the latest change number on for every kind of change", async () => {
   }
 });
 
-it("is only yours to change for now, and stays out of project activity", async () => {
+it("is only yours to change, and stays out of project activity", async () => {
   const { id } = await add();
-  await expect(add({}, claude)).rejects.toThrow(NotAllowed);
   await expect(claude.updateApplication(id, { state: "applied" })).rejects.toThrow(NotAllowed);
   await expect(claude.addApplicationNote(id, "Hi")).rejects.toThrow(NotAllowed);
   expect((await you.activity()).some((e) => e.applicationId)).toBe(false);
+});
+
+describe("leads from Claude", () => {
+  const url = "https://jobs.example.com/acme/9";
+
+  it("join the active search, with a note", async () => {
+    const search = await you.startJobSearch("Spring");
+    const { id } = await claude.createApplication(applicationInput.parse({ url }), "Close to home");
+    const lead = await you.application(id);
+    expect(lead).toMatchObject({ state: "lead", needsMe: false, searchId: search.id });
+    expect(lead.notes).toMatchObject([{ author: "claude", body: "Close to home" }]);
+    expect(lead.history).toMatchObject([{ actor: "claude", text: "added this as New lead" }]);
+  });
+
+  it("are refused without an active search or a link, in another state, or a second time", async () => {
+    await expect(add({ url }, claude)).rejects.toThrow(/No job search is active/);
+    const search = await you.startJobSearch("Spring");
+    await expect(add({}, claude)).rejects.toThrow(/needs a link/);
+    await expect(add({ url, state: "applied" }, claude)).rejects.toThrow(/only adds new leads/);
+    const { id } = await add({ url }, claude);
+    await you.updateApplication(id, { state: "not_interested", archived: true });
+    const again = claude.createApplication(applicationInput.parse({ url }), "Look again");
+    await expect(again).rejects.toThrow(/already have/);
+    expect((await you.application(id)).notes).toEqual([]);
+    await you.updateJobSearch(search.id, { active: false });
+    await expect(add({ url: `${url}0` }, claude)).rejects.toThrow(/No job search is active/);
+    expect(await you.openApplications()).toEqual([]);
+  });
 });

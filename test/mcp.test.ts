@@ -124,3 +124,31 @@ it("still finds the features of a paused project when asked for it", async () =>
   expect(await call("list_features", { project_id })).toMatchObject([{ projectStatus: "paused" }]);
   expect(JSON.stringify(await call("list_features"))).not.toContain("Later");
 });
+
+it("sees which jobs are here and adds leads, but changes no application", async () => {
+  const { tools } = await client.listTools();
+  expect(tools.map((t) => t.name).filter((n) => /application|lead|search/.test(n))).toEqual([
+    "list_applications",
+    "add_lead",
+  ]);
+  const url = "https://jobs.example.com/mcp/1";
+  expect(await call("list_applications")).toEqual({ activeSearch: null, applications: [] });
+  expect(await call("add_lead", { url })).toEqual({
+    error: expect.stringContaining("No job search is active"),
+  });
+  await you.startJobSearch("Spring");
+  const lead = { company: "Acme", role: "Baker", url, note: "Private to the application" };
+  const { id } = await call("add_lead", lead);
+  expect(await call("add_lead", lead)).toEqual({
+    error: expect.stringContaining("Baker at Acme"),
+  });
+  await you.updateApplication(id, { state: "rejected", archived: true });
+  const listed = await call("list_applications");
+  expect(listed).toMatchObject({
+    activeSearch: "Spring",
+    applications: [{ company: "Acme", role: "Baker", url, state: "rejected", archived: true }],
+  });
+  expect(JSON.stringify(listed)).not.toContain("Private");
+  const applied = await client.callTool({ name: "add_lead", arguments: { url, state: "applied" } });
+  expect(applied.isError).toBe(true);
+});

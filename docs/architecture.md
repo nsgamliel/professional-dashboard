@@ -12,7 +12,7 @@ flowchart LR
 ```
 
 - `src/shared/model.ts`: the shapes of the data and what counts as valid input
-- `src/shared/rules.ts`: the AI levels, meaning whose court a feature is in and what Claude may do
+- `src/shared/rules.ts`: whose court a feature is in, and what Claude may do with features and applications
 - `src/shared/applications.ts`: which applications need you, and when two links are the same job
 - `src/shared/hitList.ts`: when a day starts, and which part of the home page an item belongs in
 - `src/server/service.ts`: every read and change to the dashboard's data

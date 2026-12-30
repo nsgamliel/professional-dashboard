@@ -60,6 +60,7 @@ import {
   finishesYourPart,
   levelOf,
   passesPlanning,
+  whyClaudeCannotAdd,
   whyClaudeCannotEdit,
   whyClaudeCannotMove,
   yourMove,
@@ -701,7 +702,7 @@ export class Dashboard {
       );
   }
 
-  // Applications. Claude has no actions for these yet, so only the user changes them.
+  // Applications. Claude can add leads, and only the user changes them.
 
   /** Everything still open. The ones that changed last come first. */
   async openApplications(): Promise<ApplicationSummary[]> {
@@ -729,8 +730,21 @@ export class Dashboard {
     return { ...application, notes, history };
   }
 
-  async createApplication(input: z.output<typeof applicationInput>): Promise<ApplicationDetail> {
-    this.onlyYou("applications");
+  /** Every job the dashboard has seen, newest first, including closed and archived ones. */
+  async seenJobs(): Promise<Application[]> {
+    const { linkKey: _, ...columns } = getTableColumns(t.applications);
+    return this.db.select(columns).from(t.applications).orderBy(desc(t.applications.id));
+  }
+
+  /** Adds an application. A note, if there is one, is saved together with it. */
+  async createApplication(
+    input: z.output<typeof applicationInput>,
+    note?: string,
+  ): Promise<ApplicationDetail> {
+    if (this.actor === "claude") {
+      const reason = whyClaudeCannotAdd(input, await this.activeSearch());
+      if (reason) throw new NotAllowed(reason);
+    }
     requireName(input);
     const at = now();
     const [[row]] = await this.uniqueLink(input.url, () =>
@@ -747,10 +761,8 @@ export class Dashboard {
           })
           .returning({ id: t.applications.id }),
         // A batch runs without interruption, so the newest application is the one just added.
-        this.applicationEvent(
-          sql`(select max(id) from ${t.applications})`,
-          `added this as ${LABELS[input.state]}`,
-        ),
+        this.applicationEvent(NEWEST_APPLICATION, `added this as ${LABELS[input.state]}`),
+        ...(note ? [this.applicationNote(NEWEST_APPLICATION, note)] : []),
       ]),
     );
     return this.application(row!.id);
@@ -815,9 +827,7 @@ export class Dashboard {
     this.onlyYou("applications");
     const { updatedAt } = await this.applicationRow(id);
     await this.batch([
-      this.db
-        .insert(t.applicationNotes)
-        .values({ applicationId: id, author: this.actor, body, createdAt: now() }),
+      this.applicationNote(id, body),
       this.db
         .update(t.applications)
         .set({ updatedAt: later(updatedAt) })
@@ -880,7 +890,7 @@ export class Dashboard {
       .where(eq(t.jobSearches.active, true));
   }
 
-  private async activeSearch(): Promise<JobSearch | undefined> {
+  async activeSearch(): Promise<JobSearch | undefined> {
     const [row] = await this.db.select().from(t.jobSearches).where(eq(t.jobSearches.active, true));
     return row;
   }
@@ -935,6 +945,12 @@ export class Dashboard {
       const where = other?.archivedAt ? " It's archived." : "";
       throw new NotAllowed(`You already have an application with that link${name}.${where}`);
     }
+  }
+
+  private applicationNote(applicationId: number | SQL, body: string) {
+    return this.db
+      .insert(t.applicationNotes)
+      .values({ applicationId, author: this.actor, body, createdAt: now() });
   }
 
   private applicationEvent(applicationId: number | SQL, text: string) {
@@ -1062,6 +1078,8 @@ function describe(error: unknown): string {
 const OPEN_ITEM = and(isNull(t.listItems.doneAt), isNull(t.listItems.deletedAt));
 const LAST_POSITION = sql<number>`(select coalesce(max(position), 0) + 1 from list_items)`;
 
+/** Only right inside the batch that adds it. */
+const NEWEST_APPLICATION = sql`(select max(id) from ${t.applications})`;
 const IS_OPEN = inArray(t.applications.state, [...OPEN_STATES]);
 
 function requireName(a: Pick<Application, "company" | "role" | "url">) {
