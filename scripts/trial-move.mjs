@@ -13,6 +13,7 @@ import {
   exportRows,
   LOCAL_STATE,
   migrate,
+  replaceRows,
   restore,
   wrangler,
 } from "./database.mjs";
@@ -32,9 +33,17 @@ try {
 
   migrate(at("moved"));
   writeFileSync(at("rows.sql"), rows);
-  const load = ["--local", "--persist-to", at("moved"), "--file", at("rows.sql"), "--yes"];
-  wrangler("d1", "execute", "dashboard", ...load);
+  const load = (sql) => {
+    const target = ["--local", "--persist-to", at("moved")];
+    wrangler("d1", "execute", "dashboard", ...target, "--yes", "--file", at(sql));
+  };
+  load("rows.sql");
   assert.equal(exportRows(databaseFile(at("moved"))), rows, "The moved data is different");
+
+  // The same again over rows that are already there, the way a backup goes back to the live site.
+  writeFileSync(at("replace.sql"), replaceRows(copy));
+  load("replace.sql");
+  assert.equal(exportRows(databaseFile(at("moved"))), rows, "The replaced data is different");
 
   migrate(at("restored"));
   restore(copy, at("restored"), at("replaced"));
