@@ -19,8 +19,6 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const LOCAL_STATE = join(root, ".wrangler/state");
 export const BACKUPS = join(root, "backups");
-/** The one copy of the live database, replaced every week. */
-export const LIVE_BACKUP = join(BACKUPS, "live.sqlite");
 
 export function wrangler(...args) {
   const result = spawnSync("npx", ["wrangler", ...args], {
@@ -113,23 +111,13 @@ export function stamp(date) {
 }
 
 /**
- * Downloads the live database into a file, replacing the last copy only once the new one is
- * complete. Sign-ins are left out: restoring them could let a lost phone back in.
- * An empty database never replaces a copy with rows, which may be all that is left of them.
+ * Downloads the live database into a file. Sign-ins are left out: restoring them could let a lost
+ * phone back in.
  */
-export function backupLive(file = LIVE_BACKUP, database = "dashboard") {
+export function saveLive(file, database = "dashboard") {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  inTemp((temp) => {
-    const copy = downloadLive(temp, database);
-    if (existsSync(file) && hasRows(file) && !hasRows(copy)) {
-      throw new Error(`The live database is empty, so ${file} was kept.`);
-    }
-    copyFileSync(copy, `${file}.partial`);
-    renameSync(`${file}.partial`, file);
-  });
+  inTemp((temp) => copyFileSync(downloadLive(temp, database), file));
 }
-
-const hasRows = (file) => Object.values(countRows(file)).some((n) => n > 0);
 
 /** Downloads the live database into a folder, and returns the file. */
 function downloadLive(folder, database) {

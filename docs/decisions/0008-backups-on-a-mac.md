@@ -1,6 +1,6 @@
 # 8. Keep a weekly copy of the live site on a Mac
 
-Accepted, 2026-12-29
+Accepted, 2026-12-29. Superseded by [decision 10](0010-no-copies-of-the-live-site.md).
 
 ## Context
 
