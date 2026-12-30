@@ -20,6 +20,7 @@ import type {
   FeaturePatch,
   FeatureSummary,
   HitList,
+  JobDetails,
   ListItem,
   ListItemInput,
   ListItemPatch,
@@ -203,6 +204,9 @@ export const useUpdateListItem = () =>
   );
 export const useReorderList = () =>
   useChange((input: ListOrderInput) => request<null>("/list/order", "PUT", input));
+/** Changes nothing, so there is nothing to refresh afterwards. */
+export const lookUpJob = (url: string) =>
+  request<JobDetails>("/applications/look-up", "POST", { url });
 export const useCreateApplication = () =>
   useChange((input: ApplicationInput) =>
     request<ApplicationDetail>("/applications", "POST", input),

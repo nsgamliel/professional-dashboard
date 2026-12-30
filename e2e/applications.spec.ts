@@ -4,8 +4,16 @@ const group = (page: Page, name: string) => page.getByRole("region", { name, exa
 const add = async (request: APIRequestContext, data: object) =>
   (await request.post("/api/applications", { data })).json();
 
+/** Answers lookups here, so the tests don't visit other websites. */
+const answerLookups = (page: Page, answer: (url: string) => object | Promise<object>) =>
+  page.route("**/api/applications/look-up", async (route) =>
+    route.fulfill({ json: await answer(route.request().postDataJSON().url) }),
+  );
+const nothing = { company: "", role: "", location: "", salary: "" };
+
 // The tests share a database, so each puts away what was there.
-test.beforeEach(async ({ request }) => {
+test.beforeEach(async ({ page, request }) => {
+  await answerLookups(page, () => nothing);
   for (const { id } of await (await request.get("/api/applications")).json())
     await request.patch(`/api/applications/${id}`, { data: { archived: true, url: "" } });
 });
@@ -90,4 +98,73 @@ test("Back closes a new application, after asking about what was typed", async (
   await page.evaluate(() => history.back());
   await expect(form).toBeHidden();
   await expect(page).toHaveURL(/\/applications\/closed$/);
+});
+
+test("a link fills in the blanks, and never what was typed", async ({ page }, info) => {
+  const url = (n: number) => `https://jobs.example.com/${info.project.name}/filled/${n}`;
+  await answerLookups(page, (link) =>
+    link === url(1)
+      ? { company: "Acme", role: "Baker", location: "Leeds", salary: "$20 an hour" }
+      : { ...nothing, company: "Other", role: "Cook" },
+  );
+  await page.goto("/applications/open/new");
+  const form = page.getByRole("dialog", { name: "New application" });
+  await form.getByLabel("Role").fill("Head baker");
+  await form.getByLabel("Link").fill(url(1));
+  await form.getByLabel("Link").blur();
+  await expect(form.getByText("Filled in from the link")).toBeVisible();
+  await expect(form.getByLabel("Company")).toHaveValue("Acme");
+  await expect(form.getByLabel("Role")).toHaveValue("Head baker");
+  await form.getByLabel("Location").fill("York");
+
+  await form.getByLabel("Link").fill(url(2));
+  await form.getByLabel("Link").blur();
+  await expect(form.getByLabel("Company")).toHaveValue("Other");
+  await expect(form.getByLabel("Role")).toHaveValue("Head baker");
+  await expect(form.getByLabel("Location")).toHaveValue("York");
+  await expect(form.getByLabel("Salary")).toHaveValue("");
+
+  // A detail cleared on purpose stays that way.
+  await form.getByLabel("Company").fill("");
+  await form.getByRole("button", { name: "Add application" }).click();
+  const panel = page.getByRole("dialog", { name: "Head baker", exact: true });
+  await expect(panel.getByText("York")).toBeVisible();
+});
+
+test("adding right after pasting waits for the details", async ({ page }, info) => {
+  let answer = (_: object) => {};
+  await answerLookups(page, () => new Promise<object>((resolve) => (answer = resolve)));
+  await page.goto("/applications/open/new");
+  await page.getByLabel("Link").fill(`https://jobs.example.com/${info.project.name}/slow`);
+  await page.getByLabel("Link").press("Enter");
+  await expect(page.getByRole("button", { name: "Adding" })).toBeDisabled();
+  answer({ ...nothing, company: "Acme", role: "Slow cook" });
+  await expect(page.getByRole("dialog", { name: "Slow cook at Acme" })).toBeVisible();
+});
+
+test("closing while waiting for the details adds nothing", async ({ page, request }, info) => {
+  let answer = (_: object) => {};
+  await answerLookups(page, () => new Promise<object>((resolve) => (answer = resolve)));
+  await page.goto("/applications/open");
+  await page.getByRole("button", { name: "New application" }).click();
+  await page.getByLabel("Link").fill(`https://jobs.example.com/${info.project.name}/closed`);
+  await page.getByLabel("Link").press("Enter");
+  await expect(page.getByRole("button", { name: "Adding" })).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Close" }).click();
+  answer({ ...nothing, company: "Unwanted" });
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.waitForTimeout(300);
+  expect(await (await request.get("/api/applications")).json()).toEqual([]);
+});
+
+test("everything can be typed when a lookup fails", async ({ page }, info) => {
+  await page.route("**/api/applications/look-up", (route) => route.abort());
+  await page.goto("/applications/open/new");
+  await page.getByLabel("Link").fill(`https://jobs.example.com/${info.project.name}/failed`);
+  await page.getByLabel("Company").fill("Acme");
+  await expect(page.getByText("Type what you know")).toBeVisible();
+  await page.getByLabel("Role").fill("Typist");
+  await page.getByRole("button", { name: "Add application" }).click();
+  await expect(page.getByRole("dialog", { name: "Typist at Acme" })).toBeVisible();
 });

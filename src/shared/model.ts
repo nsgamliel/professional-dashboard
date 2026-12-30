@@ -189,6 +189,9 @@ export const applicationPatch = z
   })
   .partial();
 
+/** A link to look up. Unlike the link on an application, it can't be blank. */
+export const jobLinkInput = z.object({ url: link.min(1, "Paste a link first") });
+
 export type ProjectInput = z.input<typeof projectInput>;
 export type ProjectPatch = z.infer<typeof projectPatch>;
 export type FeatureInput = z.input<typeof featureInput>;
@@ -336,6 +339,10 @@ export interface Application {
   updatedAt: string;
   archivedAt: string | null;
 }
+/** What a job board can publish about a job. Blank where it doesn't. */
+export type JobDetails = Pick<Application, "company" | "role" | "location" | "salary">;
+export const NO_DETAILS: JobDetails = { company: "", role: "", location: "", salary: "" };
+
 export interface ApplicationSummary extends Application {
   /** The start of the newest note. */
   latestNote: string | null;

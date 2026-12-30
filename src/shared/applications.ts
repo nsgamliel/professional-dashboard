@@ -4,6 +4,8 @@ import {
   type ApplicationState,
   type ApplicationSummary,
   CLOSED_STATES,
+  type JobDetails,
+  NO_DETAILS,
 } from "./model";
 
 export const isClosed = (state: ApplicationState) =>
@@ -16,6 +18,22 @@ export const needsYou = (a: Pick<Application, "state" | "needsMe" | "archivedAt"
 export function applicationName(a: Pick<Application, "company" | "role" | "url">): string {
   if (a.role && a.company) return `${a.role} at ${a.company}`;
   return a.role || a.company || a.url.replace(/^https?:\/\/(www\.)?/i, "");
+}
+
+const DETAILS = Object.keys(NO_DETAILS) as (keyof JobDetails)[];
+
+/** Adds what was found automatically, but only where nothing was typed. */
+export function fillBlanks<T extends JobDetails>(typed: T, found: JobDetails): T {
+  const filled = { ...typed };
+  for (const field of DETAILS) if (!typed[field].trim()) filled[field] = found[field];
+  return filled;
+}
+
+/** Takes back what another link filled in, and leaves anything typed or corrected since. */
+export function withoutFound<T extends JobDetails>(form: T, found: JobDetails): T {
+  const rest = { ...form };
+  for (const field of DETAILS) if (form[field] === found[field]) rest[field] = "";
+  return rest;
 }
 
 /** Open applications, with the ones that need you apart from the rest. */

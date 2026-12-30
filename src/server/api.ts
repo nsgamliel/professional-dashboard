@@ -9,6 +9,7 @@ import {
   decisionInput,
   featureInput,
   featurePatch,
+  jobLinkInput,
   listItemInput,
   listItemPatch,
   listOrderInput,
@@ -17,6 +18,7 @@ import {
   projectPatch,
   respondInput,
 } from "../shared/model";
+import { readJobLink } from "./jobLink";
 import { Dashboard } from "./service";
 
 type C = Context<{ Bindings: Env }>;
@@ -79,6 +81,10 @@ export const api = new Hono<{ Bindings: Env }>()
   .get("/applications/finished", async (c) => c.json(await you(c).finishedApplications()))
   .post("/applications", async (c) =>
     c.json(await you(c).createApplication(await body(c, applicationInput)), 201),
+  )
+  // Only reads. A POST keeps the link out of addresses, which get logged.
+  .post("/applications/look-up", async (c) =>
+    c.json(await readJobLink((await body(c, jobLinkInput)).url)),
   )
   .get("/applications/:id", async (c) => c.json(await you(c).application(id(c))))
   .patch("/applications/:id", async (c) =>
