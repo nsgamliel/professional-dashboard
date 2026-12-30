@@ -71,6 +71,10 @@ test("starting another search says what ends, and the lists can show just one", 
   await expect(panel.getByText(`moved this to the job search "${next}"`)).toBeVisible();
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(page.getByText("No open applications in this search")).toBeVisible();
+  // The choice stays when switching tabs, and the empty list says so.
+  await page.getByRole("link", { name: "Closed", exact: true }).click();
+  await expect(page.getByText("Nothing closed in this search")).toBeVisible();
+  await page.getByRole("link", { name: "Open", exact: true }).click();
   await page.getByLabel("Job search").selectOption("All");
   await expect(page.getByRole("link", { name: /Early/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Late/ })).toBeVisible();

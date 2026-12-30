@@ -106,7 +106,7 @@ export function OpenApplications() {
 }
 
 export function ClosedApplications() {
-  const { matches, menu } = useSearchFilter();
+  const { chosen, matches, menu } = useSearchFilter();
   return (
     <>
       {menu}
@@ -119,6 +119,8 @@ export function ClosedApplications() {
             <div className="space-y-8">
               {closed.length > 0 ? (
                 <ApplicationList applications={closed} />
+              ) : chosen ? (
+                <Empty title="Nothing closed in this search" />
               ) : (
                 <Empty title="Nothing closed yet">
                   Applications that end, for whatever reason, are kept here.
