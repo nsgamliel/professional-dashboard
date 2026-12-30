@@ -22,7 +22,7 @@ import {
 import type { BatchItem } from "drizzle-orm/batch";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
-import { applicationName, linkKey } from "../shared/applications";
+import { applicationName, companyKey, linkKey } from "../shared/applications";
 import {
   type ActivityEvent,
   type Actor,
@@ -60,6 +60,7 @@ import {
   finishesYourPart,
   levelOf,
   passesPlanning,
+  whyClaudeCannotAdd,
   whyClaudeCannotEdit,
   whyClaudeCannotMove,
   yourMove,
@@ -701,7 +702,7 @@ export class Dashboard {
       );
   }
 
-  // Applications. Claude has no actions for these yet, so only the user changes them.
+  // Applications. Claude can add leads, and only the user changes them.
 
   /** Everything still open. The ones that changed last come first. */
   async openApplications(): Promise<ApplicationSummary[]> {
@@ -729,8 +730,37 @@ export class Dashboard {
     return { ...application, notes, history };
   }
 
-  async createApplication(input: z.output<typeof applicationInput>): Promise<ApplicationDetail> {
-    this.onlyYou("applications");
+  /**
+   * The jobs already here that have one of these links or are at one of these companies, newest
+   * first, including closed and archived ones.
+   */
+  async seenJobs(companies: string[], urls: string[]): Promise<Application[]> {
+    const all = await this.db.select().from(t.applications).orderBy(desc(t.applications.id));
+    const keys = new Set(urls.map(linkKey));
+    const asked = companies.map(companyKey).filter((name) => name !== "");
+    // Loose, because one company gets written as "Acme", "ACME, Inc." and "Acme Robotics".
+    const isAsked = (company: string) => {
+      const known = companyKey(company);
+      return known !== "" && asked.some((name) => known.includes(name) || name.includes(known));
+    };
+    return all
+      .filter((a) => (a.linkKey && keys.has(a.linkKey)) || isAsked(a.company))
+      .map(({ linkKey: _, ...a }) => a);
+  }
+
+  /** Adds an application. A note, if there is one, is saved together with it. */
+  async createApplication(
+    input: z.output<typeof applicationInput>,
+    note?: string,
+  ): Promise<ApplicationDetail> {
+    // Claude's leads go in the search that was checked, even if it ends at the same moment.
+    let searchId: number | SQL = sql`(select id from ${t.jobSearches} where active = 1)`;
+    if (this.actor === "claude") {
+      const active = await this.activeSearch();
+      const reason = whyClaudeCannotAdd(input, active);
+      if (reason) throw new NotAllowed(reason);
+      if (active) searchId = active.id;
+    }
     requireName(input);
     const at = now();
     const [[row]] = await this.uniqueLink(input.url, () =>
@@ -741,16 +771,14 @@ export class Dashboard {
             ...input,
             linkKey: linkKey(input.url),
             needsMe: input.state === "in_progress",
-            searchId: sql`(select id from ${t.jobSearches} where active = 1)`,
+            searchId,
             createdAt: at,
             updatedAt: at,
           })
           .returning({ id: t.applications.id }),
         // A batch runs without interruption, so the newest application is the one just added.
-        this.applicationEvent(
-          sql`(select max(id) from ${t.applications})`,
-          `added this as ${LABELS[input.state]}`,
-        ),
+        this.applicationEvent(NEWEST_APPLICATION, `added this as ${LABELS[input.state]}`),
+        ...(note ? [this.applicationNote(NEWEST_APPLICATION, note)] : []),
       ]),
     );
     return this.application(row!.id);
@@ -815,9 +843,7 @@ export class Dashboard {
     this.onlyYou("applications");
     const { updatedAt } = await this.applicationRow(id);
     await this.batch([
-      this.db
-        .insert(t.applicationNotes)
-        .values({ applicationId: id, author: this.actor, body, createdAt: now() }),
+      this.applicationNote(id, body),
       this.db
         .update(t.applications)
         .set({ updatedAt: later(updatedAt) })
@@ -880,7 +906,7 @@ export class Dashboard {
       .where(eq(t.jobSearches.active, true));
   }
 
-  private async activeSearch(): Promise<JobSearch | undefined> {
+  async activeSearch(): Promise<JobSearch | undefined> {
     const [row] = await this.db.select().from(t.jobSearches).where(eq(t.jobSearches.active, true));
     return row;
   }
@@ -935,6 +961,12 @@ export class Dashboard {
       const where = other?.archivedAt ? " It's archived." : "";
       throw new NotAllowed(`You already have an application with that link${name}.${where}`);
     }
+  }
+
+  private applicationNote(applicationId: number | SQL, body: string) {
+    return this.db
+      .insert(t.applicationNotes)
+      .values({ applicationId, author: this.actor, body, createdAt: now() });
   }
 
   private applicationEvent(applicationId: number | SQL, text: string) {
@@ -1062,6 +1094,8 @@ function describe(error: unknown): string {
 const OPEN_ITEM = and(isNull(t.listItems.doneAt), isNull(t.listItems.deletedAt));
 const LAST_POSITION = sql<number>`(select coalesce(max(position), 0) + 1 from list_items)`;
 
+/** Only right inside the batch that adds it. */
+const NEWEST_APPLICATION = sql`(select max(id) from ${t.applications})`;
 const IS_OPEN = inArray(t.applications.state, [...OPEN_STATES]);
 
 function requireName(a: Pick<Application, "company" | "role" | "url">) {

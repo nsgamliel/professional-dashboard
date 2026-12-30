@@ -1,8 +1,8 @@
 /**
- * Who does what at each AI level. The server enforces these rules and the interface reads them,
+ * Who does what: at each AI level, and with applications. The server enforces these rules and the interface reads them,
  * so this is the only place they are written down in code. docs/plan.md has the same table in words.
  */
-import type { AiLevel, Feature, State } from "./model";
+import type { AiLevel, Application, Feature, JobSearch, State } from "./model";
 
 type Rated = Pick<Feature, "state" | "aiLevel" | "suggested" | "ask" | "askKind" | "archivedAt"> & {
   projectAiLevel: AiLevel;
@@ -146,5 +146,19 @@ export function whyClaudeCannotEdit(f: Rated): string | null {
   // A suggestion is still Claude's draft, at any level.
   if (f.suggested) return null;
   if (levelOf(f) === "mine") return "This feature is at the Mine level, so only the user edits it.";
+  return null;
+}
+
+/**
+ * Why Claude may not add this application, or null if it may. Adding leads is all it does with
+ * applications: changing them, and everything about job searches, is up to the user.
+ */
+export function whyClaudeCannotAdd(
+  a: Pick<Application, "state" | "url">,
+  active: JobSearch | undefined,
+): string | null {
+  if (a.state !== "lead") return "Claude only adds new leads. The user moves them on from there.";
+  if (!a.url) return "A lead needs a link, so the same job can't be added twice.";
+  if (!active) return "No job search is active, so the user isn't looking for leads right now.";
   return null;
 }

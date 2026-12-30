@@ -6,12 +6,14 @@ import type { Context } from "hono";
 import { z } from "zod";
 import {
   AI_LEVELS,
+  applicationInput,
   checklistInput,
   decisionInput,
   type FeatureDetail,
   type FeatureSummary,
   featureInput,
   featurePatch,
+  jobLinkInput,
   noteInput,
   projectInput,
   projectPatch,
@@ -21,7 +23,7 @@ import { courtOf, levelOf } from "../shared/rules";
 import { sameSecret } from "./secrets";
 import { Dashboard, NotAllowed, NotFound } from "./service";
 
-const INSTRUCTIONS = `The user's dashboard of projects and features. Keep it current as you work, because the user follows progress here.
+const INSTRUCTIONS = `The user's dashboard of projects, features and job applications. Keep it current as you work, because the user follows progress here.
 
 Each feature has an AI level that decides who does what:
 - mine: the user builds it. You can only add notes, ask questions and suggest features.
@@ -30,6 +32,8 @@ Each feature has an AI level that decides who does what:
 
 States go idea, planning, ready, building, checking, done. Before a feature leaves planning, record or link its significant design decisions, or set noDecisions to true.
 When you need something from the user, use ask_user. That puts the feature in their court.
+Job applications are the user's. You can check which jobs are already there and add new leads while a job search is active, but only the user changes them.
+
 A refused change says why. Don't work around it; tell the user or ask them.`;
 
 const project_id = z.number().int().positive();
@@ -261,6 +265,48 @@ tool(
   "Link a feature to a decision already in its project's log.",
   { feature_id, decision_number: z.number().int().positive() },
   async (d, i) => full(await d.linkDecision(i.feature_id, i.decision_number)),
+);
+
+const MAX_LOOKUPS = 50;
+tool(
+  "find_applications",
+  READ,
+  "Check which jobs the user has already seen, by company and by link, including closed and archived ones. Do this before adding leads: a job that's already here shouldn't be added again, whatever its state. Company names match loosely, so compare the roles. Also names the active job search. Without one, leads can't be added.",
+  {
+    companies: z.array(applicationInput.shape.company).max(MAX_LOOKUPS).default([]),
+    urls: z.array(jobLinkInput.shape.url).max(MAX_LOOKUPS).default([]),
+  },
+  async (d, { companies, urls }) => {
+    const [search, seen] = await Promise.all([d.activeSearch(), d.seenJobs(companies, urls)]);
+    return {
+      activeSearch: search?.name ?? null,
+      applications: seen.map((a) => ({
+        company: a.company,
+        role: a.role,
+        location: a.location,
+        url: a.url,
+        state: a.state,
+        added: a.createdAt.slice(0, 10),
+        ...(a.archivedAt && { archived: true }),
+      })),
+    };
+  },
+);
+
+tool(
+  "add_lead",
+  WRITE,
+  "Add a job to the active job search as a new lead. A link that's already here is refused, even from a closed or archived application. Leave out what the posting doesn't say.",
+  {
+    ...applicationInput.omit({ state: true }).shape,
+    url: jobLinkInput.shape.url.describe("The posting's own link"),
+    salary: applicationInput.shape.salary.describe("As the posting writes it"),
+    note: noteInput.shape.body.optional().describe("Why it fits, in a line or two"),
+  },
+  async (d, { note, ...input }) => {
+    const { id, company, role } = await d.createApplication({ ...input, state: "lead" }, note);
+    return { id, company, role, added: true };
+  },
 );
 
 /*
