@@ -185,9 +185,14 @@ export const applicationPatch = z
     url: link,
     state: z.enum(APPLICATION_STATES),
     needsMe: z.boolean(),
+    searchId: itemId.nullable(),
     archived: z.boolean(),
   })
   .partial();
+
+const searchName = shortText.min(1, "Give the search a name");
+export const jobSearchInput = z.object({ name: searchName });
+export const jobSearchPatch = z.object({ name: searchName, active: z.boolean() }).partial();
 
 /** A link to look up. Unlike the link on an application, it can't be blank. */
 export const jobLinkInput = z.object({ url: link.min(1, "Paste a link first") });
@@ -203,6 +208,8 @@ export type ListOrderInput = z.infer<typeof listOrderInput>;
 export type RespondInput = z.input<typeof respondInput>;
 export type ApplicationInput = z.input<typeof applicationInput>;
 export type ApplicationPatch = z.infer<typeof applicationPatch>;
+export type JobSearchInput = z.input<typeof jobSearchInput>;
+export type JobSearchPatch = z.infer<typeof jobSearchPatch>;
 
 export interface Project {
   id: number;
@@ -335,9 +342,21 @@ export interface Application {
   state: ApplicationState;
   /** Only used while it's in progress. */
   needsMe: boolean;
+  searchId: number | null;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
+}
+/** One round of looking for a job. At most one is active. */
+export interface JobSearch {
+  id: number;
+  name: string;
+  active: boolean;
+  createdAt: string;
+}
+export interface JobSearchSummary extends JobSearch {
+  /** Every application in it, whatever its state. */
+  applications: number;
 }
 /** What a job board can publish about a job. Blank where it doesn't. */
 export type JobDetails = Pick<Application, "company" | "role" | "location" | "salary">;

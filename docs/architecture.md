@@ -31,7 +31,7 @@ If Claude had tried to mark it done itself, the service would have refused and t
 
 ## Noticing changes
 
-Every change adds a numbered entry to the history, so the newest number works as a version for all the data. Checking it reads one row. The service must never change anything without adding an entry, or open pages won't notice. Tests in `test/service.test.ts` and `test/applications.test.ts` go through every kind of change to make sure.
+Every change adds a numbered entry to the history, so the newest number works as a version for all the data. Checking it reads one row. The service must never change anything without adding an entry, or open pages won't notice. Tests in `test/service.test.ts`, `test/applications.test.ts` and `test/jobSearches.test.ts` go through every kind of change to make sure.
 
 ## Leftovers
 

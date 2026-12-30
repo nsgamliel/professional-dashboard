@@ -6,6 +6,7 @@ import { ActivityList } from "../components/ActivityList";
 import { AddItem } from "../components/AddItem";
 import { DayList } from "../components/DayList";
 import { FeatureToAdd } from "../components/FeatureToAdd";
+import { JobSearchSummary } from "../components/JobSearchSummary";
 import { Tabs } from "../components/Tabs";
 import { Waiting } from "../components/Waiting";
 import { Empty, Loaded } from "../components/ui";
@@ -77,6 +78,7 @@ export function Today() {
         }}
       </Loaded>
       <InYourCourt today={today} />
+      <JobSearchSummary />
       <section aria-label="Recent project activity" className="space-y-4 pt-4">
         <h2 className="text-xl">Recent project activity</h2>
         <ActivityList latest={8} />

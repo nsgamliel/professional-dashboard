@@ -10,6 +10,8 @@ import {
   featureInput,
   featurePatch,
   jobLinkInput,
+  jobSearchInput,
+  jobSearchPatch,
   listItemInput,
   listItemPatch,
   listOrderInput,
@@ -92,6 +94,13 @@ export const api = new Hono<{ Bindings: Env }>()
   )
   .post("/applications/:id/notes", async (c) =>
     c.json(await you(c).addApplicationNote(id(c), (await body(c, noteInput)).body), 201),
+  )
+  .get("/job-searches", async (c) => c.json(await you(c).jobSearches()))
+  .post("/job-searches", async (c) =>
+    c.json(await you(c).startJobSearch((await body(c, jobSearchInput)).name), 201),
+  )
+  .patch("/job-searches/:id", async (c) =>
+    c.json(await you(c).updateJobSearch(id(c), await body(c, jobSearchPatch))),
   )
   .get("/activity", async (c) => {
     const projectId = c.req.query("project");

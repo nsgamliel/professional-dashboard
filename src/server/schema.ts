@@ -135,6 +135,22 @@ export const featureDecisions = sqliteTable(
   ],
 );
 
+export const jobSearches = sqliteTable(
+  "job_searches",
+  {
+    id: id(),
+    name: text().notNull(),
+    active: flag(),
+    createdAt: text("created_at").notNull(),
+  },
+  // Only covers active ones, so there can't be two.
+  (t) => [
+    uniqueIndex("job_searches_one_active")
+      .on(t.active)
+      .where(sql`${t.active} = 1`),
+  ],
+);
+
 export const applications = sqliteTable(
   "applications",
   {
@@ -148,6 +164,7 @@ export const applications = sqliteTable(
     linkKey: text("link_key"),
     state: text({ enum: APPLICATION_STATES }).notNull().default("lead"),
     needsMe: integer("needs_me", { mode: "boolean" }).notNull().default(false),
+    searchId: integer("search_id").references(() => jobSearches.id),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
     archivedAt: text("archived_at"),
@@ -155,6 +172,7 @@ export const applications = sqliteTable(
   (t) => [
     uniqueIndex("applications_link_key").on(t.linkKey),
     index("applications_state").on(t.state),
+    index("applications_search").on(t.searchId),
   ],
 );
 

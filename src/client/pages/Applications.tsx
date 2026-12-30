@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
-import { Link, Outlet, useNavigate } from "react-router";
+import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { applicationName, groupApplications, isClosed, needsYou } from "../../shared/applications";
 import { type ApplicationSummary, LABELS } from "../../shared/model";
-import { useFinishedApplications, useOpenApplications } from "../api";
+import { useFinishedApplications, useJobSearches, useOpenApplications } from "../api";
 import { CourtMark } from "../components/Court";
 import { Tabs } from "../components/Tabs";
-import { Button, Empty, Loaded, When } from "../components/ui";
+import { Button, Empty, Field, Loaded, Select, When } from "../components/ui";
 
 export function ApplicationsLayout() {
   const yours = (useOpenApplications().data ?? []).filter(needsYou).length;
   const navigate = useNavigate();
+  // Keeps the chosen job search when switching tabs.
+  const { search } = useLocation();
   return (
     <div className="max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -25,7 +27,7 @@ export function ApplicationsLayout() {
         label="Views"
         tabs={[
           {
-            to: "/applications/open",
+            to: `/applications/open${search}`,
             label: (
               <>
                 Open
@@ -38,7 +40,8 @@ export function ApplicationsLayout() {
               </>
             ),
           },
-          { to: "/applications/closed", label: "Closed" },
+          { to: `/applications/closed${search}`, label: "Closed" },
+          { to: "/applications/searches", label: "Searches" },
         ]}
       />
       <Outlet />
@@ -46,13 +49,44 @@ export function ApplicationsLayout() {
   );
 }
 
+/** Narrows a list to one job search, or to what isn't in any. The choice is in the address. */
+function useSearchFilter() {
+  const [params, setParams] = useSearchParams();
+  const searches = useJobSearches().data ?? [];
+  const chosen = params.get("search") ?? "";
+  const matches = (a: ApplicationSummary) => !chosen || String(a.searchId ?? "none") === chosen;
+  const menu = searches.length > 0 && (
+    <div className="max-w-xs">
+      <Field label="Job search">
+        <Select
+          options={[
+            { value: "", label: "All" },
+            ...searches.map((s) => ({ value: String(s.id), label: s.name })),
+            { value: "none", label: "Not in a search" },
+          ]}
+          value={chosen}
+          onChange={(value) => setParams(value ? { search: value } : {}, { replace: true })}
+        />
+      </Field>
+    </div>
+  );
+  return { chosen, matches, menu };
+}
+
 export function OpenApplications() {
+  const { chosen, matches, menu } = useSearchFilter();
   return (
     <>
+      {menu}
       <Loaded query={useOpenApplications()}>
-        {(open) => {
+        {(all) => {
+          const open = all.filter(matches);
           const groups = groupApplications(open);
-          return open.length === 0 ? (
+          return open.length === 0 && chosen ? (
+            <Empty title="No open applications in this search">
+              Any that ended are under Closed.
+            </Empty>
+          ) : open.length === 0 ? (
             <Empty title="No open applications">
               Add a job you're interested in or have applied to, and keep track of it here.
             </Empty>
@@ -72,10 +106,13 @@ export function OpenApplications() {
 }
 
 export function ClosedApplications() {
+  const { matches, menu } = useSearchFilter();
   return (
     <>
+      {menu}
       <Loaded query={useFinishedApplications()}>
-        {(finished) => {
+        {(all) => {
+          const finished = all.filter(matches);
           const archived = finished.filter((a) => a.archivedAt);
           const closed = finished.filter((a) => !a.archivedAt);
           return (
@@ -117,12 +154,13 @@ function Group({ title, applications }: { title: string; applications: Applicati
 }
 
 function ApplicationList({ applications }: { applications: ApplicationSummary[] }) {
+  const { search } = useLocation();
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
       {applications.map((a) => (
         <li key={a.id}>
           <Link
-            to={String(a.id)}
+            to={{ pathname: String(a.id), search }}
             state={{ fromList: true }}
             preventScrollReset
             className="grid gap-x-8 gap-y-1.5 px-5 py-3.5 outline-offset-[-3px] hover:bg-page md:grid-cols-[1fr_1fr_9rem] md:items-center"
