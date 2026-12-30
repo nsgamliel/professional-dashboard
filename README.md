@@ -17,9 +17,9 @@ Open http://127.0.0.1:5180. The database is created on first run and lives in `.
 
 ## Connect Claude
 
-Claude Code sessions opened in this folder can manage tickets through `.mcp.json` while the app is running. Claude Code asks you to approve the connection the first time.
+Claude Code sessions opened in this folder manage tickets on the live site through `.mcp.json`. Claude Code asks you to approve the connection the first time.
 
-For the live site, Claude needs a token of its own:
+Claude needs a token of its own for this:
 
 ```sh
 npm run live:token                 # make a new one, which stops the old one

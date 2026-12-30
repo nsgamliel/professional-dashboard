@@ -60,4 +60,4 @@ The live site has a login. The copy on your computer has none, because it only a
 - If any login setting is missing, the live site refuses everyone. The setting that turns the login off is ignored anywhere but on this computer.
 - Changes sent from other websites are refused, and the live page can only run its own scripts.
 - Claude's connection needs a token, which doesn't open the page's API. The local one is created on first run and kept in `.dev.vars`. The live one is made by `npm run live:token` and kept in Cloudflare and in `.live-token`. Both files are outside version control.
-- On this computer, any program running as you could still use the page's API as if it were you. The AI levels guard against Claude's mistakes through its own connection, not against a program that ignores it.
+- A program running as you on this computer could read `.live-token` and act as Claude, or use the Cloudflare sign-in to change the live database directly. The AI levels guard against Claude's mistakes through its own connection, not against a program that ignores it.
