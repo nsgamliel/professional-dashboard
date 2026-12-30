@@ -128,11 +128,11 @@ it("still finds the features of a paused project when asked for it", async () =>
 it("sees which jobs are here and adds leads, but changes no application", async () => {
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).filter((n) => /application|lead|search/.test(n))).toEqual([
-    "list_applications",
+    "find_applications",
     "add_lead",
   ]);
   const url = "https://jobs.example.com/mcp/1";
-  expect(await call("list_applications")).toEqual({ activeSearch: null, applications: [] });
+  expect(await call("find_applications")).toEqual({ activeSearch: null, applications: [] });
   expect(await call("add_lead", { url })).toEqual({
     error: expect.stringContaining("No job search is active"),
   });
@@ -143,7 +143,11 @@ it("sees which jobs are here and adds leads, but changes no application", async 
     error: expect.stringContaining("Baker at Acme"),
   });
   await you.updateApplication(id, { state: "rejected", archived: true });
-  const listed = await call("list_applications");
+  expect((await call("find_applications", { companies: ["Bakers"] })).applications).toEqual([]);
+  expect(
+    (await call("find_applications", { companies: ["ACME, Inc."] })).applications,
+  ).toHaveLength(1);
+  const listed = await call("find_applications", { urls: [`${url}?utm_source=mail`] });
   expect(listed).toMatchObject({
     activeSearch: "Spring",
     applications: [{ company: "Acme", role: "Baker", url, state: "rejected", archived: true }],

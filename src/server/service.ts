@@ -730,10 +730,22 @@ export class Dashboard {
     return { ...application, notes, history };
   }
 
-  /** Every job the dashboard has seen, newest first, including closed and archived ones. */
-  async seenJobs(): Promise<Application[]> {
-    const { linkKey: _, ...columns } = getTableColumns(t.applications);
-    return this.db.select(columns).from(t.applications).orderBy(desc(t.applications.id));
+  /**
+   * The jobs already here that have one of these links or are at one of these companies, newest
+   * first, including closed and archived ones.
+   */
+  async seenJobs(companies: string[], urls: string[]): Promise<Application[]> {
+    const all = await this.db.select().from(t.applications).orderBy(desc(t.applications.id));
+    const keys = new Set(urls.map(linkKey));
+    const asked = companies.map(letters).filter((name) => name !== "");
+    // Loose, because one company gets written as "Acme", "ACME, Inc." and "Acme Robotics".
+    const isAsked = (company: string) => {
+      const known = letters(company);
+      return known !== "" && asked.some((name) => known.includes(name) || name.includes(known));
+    };
+    return all
+      .filter((a) => (a.linkKey && keys.has(a.linkKey)) || isAsked(a.company))
+      .map(({ linkKey: _, ...a }) => a);
   }
 
   /** Adds an application. A note, if there is one, is saved together with it. */
@@ -741,9 +753,13 @@ export class Dashboard {
     input: z.output<typeof applicationInput>,
     note?: string,
   ): Promise<ApplicationDetail> {
+    // Claude's leads go in the search that was checked, even if it ends at the same moment.
+    let searchId: number | SQL = sql`(select id from ${t.jobSearches} where active = 1)`;
     if (this.actor === "claude") {
-      const reason = whyClaudeCannotAdd(input, await this.activeSearch());
+      const active = await this.activeSearch();
+      const reason = whyClaudeCannotAdd(input, active);
       if (reason) throw new NotAllowed(reason);
+      if (active) searchId = active.id;
     }
     requireName(input);
     const at = now();
@@ -755,7 +771,7 @@ export class Dashboard {
             ...input,
             linkKey: linkKey(input.url),
             needsMe: input.state === "in_progress",
-            searchId: sql`(select id from ${t.jobSearches} where active = 1)`,
+            searchId,
             createdAt: at,
             updatedAt: at,
           })
@@ -1077,6 +1093,8 @@ function describe(error: unknown): string {
 
 const OPEN_ITEM = and(isNull(t.listItems.doneAt), isNull(t.listItems.deletedAt));
 const LAST_POSITION = sql<number>`(select coalesce(max(position), 0) + 1 from list_items)`;
+
+const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Only right inside the batch that adds it. */
 const NEWEST_APPLICATION = sql`(select max(id) from ${t.applications})`;

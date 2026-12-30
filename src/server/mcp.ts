@@ -32,7 +32,7 @@ Each feature has an AI level that decides who does what:
 
 States go idea, planning, ready, building, checking, done. Before a feature leaves planning, record or link its significant design decisions, or set noDecisions to true.
 When you need something from the user, use ask_user. That puts the feature in their court.
-Job applications are the user's. You can see which jobs are already there and add new leads while a job search is active, but only the user changes them.
+Job applications are the user's. You can check which jobs are already there and add new leads while a job search is active, but only the user changes them.
 
 A refused change says why. Don't work around it; tell the user or ask them.`;
 
@@ -267,16 +267,20 @@ tool(
   async (d, i) => full(await d.linkDecision(i.feature_id, i.decision_number)),
 );
 
+const MAX_LOOKUPS = 50;
 tool(
-  "list_applications",
+  "find_applications",
   READ,
-  "List every job the user has seen, newest first, including closed and archived ones. Check this before adding leads: a job that's already here shouldn't be added again, whatever its state. Also names the active job search. Without one, leads can't be added.",
-  {},
-  async (d) => {
-    const [search, jobs] = await Promise.all([d.activeSearch(), d.seenJobs()]);
+  "Check which jobs the user has already seen, by company and by link, including closed and archived ones. Do this before adding leads: a job that's already here shouldn't be added again, whatever its state. Company names match loosely, so compare the roles. Also names the active job search. Without one, leads can't be added.",
+  {
+    companies: z.array(applicationInput.shape.company).max(MAX_LOOKUPS).default([]),
+    urls: z.array(jobLinkInput.shape.url).max(MAX_LOOKUPS).default([]),
+  },
+  async (d, { companies, urls }) => {
+    const [search, seen] = await Promise.all([d.activeSearch(), d.seenJobs(companies, urls)]);
     return {
       activeSearch: search?.name ?? null,
-      applications: jobs.map((a) => ({
+      applications: seen.map((a) => ({
         company: a.company,
         role: a.role,
         location: a.location,
