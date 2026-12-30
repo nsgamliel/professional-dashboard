@@ -21,12 +21,12 @@ Claude Code sessions opened in this folder can manage tickets through `.mcp.json
 
 ## Backups
 
-The live site's database is copied to `backups/cloud/` on this computer once a day, if it changed. Sign-ins aren't included. Cloudflare can also rewind it to any minute of the last 7 days.
+Cloudflare can rewind the live database to any minute of the last 7 days. A copy is also saved to `backups/live.sqlite` on this computer once a week, replacing the last one. Sign-ins aren't included.
 
 ```sh
-npm run live:schedule              # turn the daily copy on (add -- --remove to turn it off)
+npm run live:schedule              # turn the weekly copy on (add -- --remove to turn it off)
 npm run live:backup                # make a copy now
-npm run live:restore               # list the copies, and how to put one back
+npm run live:restore               # see what's in the copy, and how to put it back
 ```
 
 The local database is backed up to `backups/` when the app starts, every hour while it runs, and when it stops. All backups stay out of version control.

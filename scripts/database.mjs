@@ -12,15 +12,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const LOCAL_STATE = join(root, ".wrangler/state");
 export const BACKUPS = join(root, "backups");
-/** Copies of the live database, downloaded every day. */
-export const CLOUD_BACKUPS = join(BACKUPS, "cloud");
+/** The one copy of the live database, replaced every week. */
+export const LIVE_BACKUP = join(BACKUPS, "live.sqlite");
 
 export function wrangler(...args) {
   const result = spawnSync("npx", ["wrangler", ...args], {
@@ -113,22 +113,14 @@ export function stamp(date) {
 }
 
 /**
- * Downloads the live database into a file like the local backups. Returns the newest backup's
- * name, and whether it's new. Sign-ins are left out: restoring them could let a lost phone back in.
+ * Downloads the live database into a file, replacing the last copy only once the new one is
+ * complete. Sign-ins are left out: restoring them could let a lost phone back in.
  */
-export function backupLive(folder = CLOUD_BACKUPS, database = "dashboard") {
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  return inTemp((temp) => {
-    const copy = downloadLive(temp, database);
-    const latest = list(folder).at(-1);
-    if (latest && exportRows(join(folder, latest)) === exportRows(copy)) {
-      return { name: latest, isNew: false };
-    }
-    const name = `dashboard-${stamp(new Date())}.sqlite`;
-    const partial = join(folder, "partial");
-    copyFileSync(copy, partial);
-    renameSync(partial, join(folder, name));
-    return { name, isNew: true };
+export function backupLive(file = LIVE_BACKUP, database = "dashboard") {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  inTemp((temp) => {
+    copyFileSync(downloadLive(temp, database), `${file}.partial`);
+    renameSync(`${file}.partial`, file);
   });
 }
 

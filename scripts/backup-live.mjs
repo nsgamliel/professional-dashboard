@@ -1,6 +1,5 @@
-// npm run live:backup   downloads the live database, if it has changed since the last copy
-import { backupLive, CLOUD_BACKUPS, prune } from "./database.mjs";
+// npm run live:backup   downloads the live database, replacing the last copy
+import { backupLive, countRows, LIVE_BACKUP } from "./database.mjs";
 
-const { name, isNew } = backupLive();
-prune(CLOUD_BACKUPS);
-console.log(isNew ? `Saved ${name}` : `Nothing has changed since ${name}`);
+backupLive();
+console.log(`Saved to ${LIVE_BACKUP}:`, countRows(LIVE_BACKUP));
