@@ -3,6 +3,7 @@ dist/
 .wrangler/
 .cloudflare/
 .dev.vars*
+.live-token*
 !.dev.vars.example
 .env*
 !.env.example
