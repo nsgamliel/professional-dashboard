@@ -21,6 +21,10 @@ import type {
   FeatureSummary,
   HitList,
   JobDetails,
+  JobSearch,
+  JobSearchInput,
+  JobSearchPatch,
+  JobSearchSummary,
   ListItem,
   ListItemInput,
   ListItemPatch,
@@ -156,6 +160,13 @@ export const useApplication = (id: number) =>
     queryFn: () => request<ApplicationDetail>(`/applications/${id}`),
   });
 
+/** The active one comes first. */
+export const useJobSearches = () =>
+  useQuery({
+    queryKey: ["job-searches"],
+    queryFn: () => request<JobSearchSummary[]>("/job-searches"),
+  });
+
 /** Any change can affect several views, so all of them refresh afterwards. */
 function useChange<Input, Output>(change: (input: Input) => Promise<Output>) {
   const client = useQueryClient();
@@ -218,4 +229,10 @@ export const useUpdateApplication = (id: number) =>
 export const useAddApplicationNote = (id: number) =>
   useChange((body: string) =>
     request<ApplicationDetail>(`/applications/${id}/notes`, "POST", { body }),
+  );
+export const useStartJobSearch = () =>
+  useChange((input: JobSearchInput) => request<JobSearch>("/job-searches", "POST", input));
+export const useUpdateJobSearch = () =>
+  useChange(({ id, ...patch }: JobSearchPatch & { id: number }) =>
+    request<JobSearch>(`/job-searches/${id}`, "PATCH", patch),
   );

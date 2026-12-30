@@ -112,7 +112,14 @@ function addSampleRows(file) {
   add("feature_decisions", { feature_id: 8, decision_id: 2 });
   add("events", { project_id: 3, feature_id: 8, actor: "you", text: tricky, created_at: time });
   add("events", { actor: "you", text: "Not about a project", created_at: time });
-  add("applications", { id: 5, company: tricky, link_key: "example.com/1", ...dates });
+  add("job_searches", { id: 2, name: tricky, active: 1, created_at: time });
+  add("applications", {
+    id: 5,
+    company: tricky,
+    link_key: "example.com/1",
+    search_id: 2,
+    ...dates,
+  });
   add("applications", { id: 6, role: "No link", ...dates });
   add("application_notes", { application_id: 5, author: "you", body: tricky, created_at: time });
   add("events", { application_id: 5, actor: "you", text: "Added", created_at: time });

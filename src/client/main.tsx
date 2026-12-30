@@ -12,6 +12,7 @@ import { ApplicationsLayout, ClosedApplications, OpenApplications } from "./page
 import { ComingSoon } from "./pages/ComingSoon";
 import { FeaturePanel } from "./pages/FeaturePanel";
 import { HomeLayout, Today, Tomorrow } from "./pages/Home";
+import { JobSearches } from "./pages/JobSearches";
 import { Board, ProjectPage } from "./pages/ProjectPage";
 import { Activity, InYourCourt, PickSomething, ProjectsLayout } from "./pages/ProjectsViews";
 import { Plan } from "./pages/Plan";
@@ -74,6 +75,7 @@ const router = createBrowserRouter([
             element: <ClosedApplications />,
             children: [applicationPanel],
           },
+          { path: "/applications/searches", element: <JobSearches /> },
         ],
       },
       {

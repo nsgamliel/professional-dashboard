@@ -39,6 +39,9 @@ import {
   type FeaturePatch,
   type FeatureSummary,
   type HitList,
+  type JobSearch,
+  type JobSearchPatch,
+  type JobSearchSummary,
   LABELS,
   type ListItem,
   type listItemInput,
@@ -738,6 +741,7 @@ export class Dashboard {
             ...input,
             linkKey: linkKey(input.url),
             needsMe: input.state === "in_progress",
+            searchId: sql`(select id from ${t.jobSearches} where active = 1)`,
             createdAt: at,
             updatedAt: at,
           })
@@ -778,6 +782,14 @@ export class Dashboard {
       set.needsMe = needsMe;
       changes.push(needsMe ? "marked this as needing you" : "marked this as not needing you");
     }
+    if (changed(fields.searchId, before.searchId)) {
+      const { name } = await this.jobSearch((fields.searchId ?? before.searchId)!);
+      changes.push(
+        fields.searchId
+          ? `moved this to the job search ${quote(name)}`
+          : `took this out of the job search ${quote(name)}`,
+      );
+    }
     if (set.needsMe && after.state !== "in_progress") {
       throw new NotAllowed("Only an application in progress can need you.");
     }
@@ -813,6 +825,70 @@ export class Dashboard {
       this.applicationEvent(id, "added a note"),
     ]);
     return this.application(id);
+  }
+
+  // Job searches
+
+  async jobSearches(): Promise<JobSearchSummary[]> {
+    return this.db
+      .select({
+        ...getTableColumns(t.jobSearches),
+        applications: sql<number>`(select count(*) from applications a where a.search_id = job_searches.id)`,
+      })
+      .from(t.jobSearches)
+      .orderBy(desc(t.jobSearches.active), desc(t.jobSearches.id));
+  }
+
+  /** Starts a search. New applications join it, and the one that was active ends. */
+  async startJobSearch(name: string): Promise<JobSearch> {
+    this.onlyYou("job searches");
+    const ending = await this.activeSearch();
+    const results = await this.db.batch([
+      this.endActiveSearch(),
+      this.db.insert(t.jobSearches).values({ name, active: true, createdAt: now() }).returning(),
+      this.event(null, null, started(name, ending)),
+    ]);
+    return results[1][0]!;
+  }
+
+  async updateJobSearch(id: number, { name, active }: JobSearchPatch): Promise<JobSearch> {
+    this.onlyYou("job searches");
+    const before = await this.jobSearch(id);
+    const changes: string[] = [];
+    if (changed(name, before.name)) {
+      changes.push(`renamed the job search ${quote(before.name)} to ${quote(name)}`);
+    }
+    const starting = changed(active, before.active) && active;
+    if (starting) changes.push(started(name ?? before.name, await this.activeSearch()));
+    else if (changed(active, before.active)) {
+      changes.push(`ended the job search ${quote(name ?? before.name)}`);
+    }
+    if (changes.length > 0) {
+      await this.batch([
+        ...(starting ? [this.endActiveSearch()] : []),
+        this.db.update(t.jobSearches).set({ name, active }).where(eq(t.jobSearches.id, id)),
+        ...changes.map((text) => this.event(null, null, text)),
+      ]);
+    }
+    return this.jobSearch(id);
+  }
+
+  private endActiveSearch() {
+    return this.db
+      .update(t.jobSearches)
+      .set({ active: false })
+      .where(eq(t.jobSearches.active, true));
+  }
+
+  private async activeSearch(): Promise<JobSearch | undefined> {
+    const [row] = await this.db.select().from(t.jobSearches).where(eq(t.jobSearches.active, true));
+    return row;
+  }
+
+  private async jobSearch(id: number): Promise<JobSearch> {
+    const [row] = await this.db.select().from(t.jobSearches).where(eq(t.jobSearches.id, id));
+    if (!row) throw new NotFound("That job search doesn't exist.");
+    return row;
   }
 
   private async applications(where: SQL): Promise<ApplicationSummary[]> {
@@ -992,6 +1068,11 @@ function requireName(a: Pick<Application, "company" | "role" | "url">) {
   if (!a.company && !a.role && !a.url) {
     throw new NotAllowed("Add a company, a role or a link, so you can tell which job this is.");
   }
+}
+
+function started(name: string, ending?: JobSearch) {
+  const ended = ending ? `, which ended ${quote(ending.name)}` : "";
+  return `started the job search ${quote(name)}${ended}`;
 }
 
 const CLEAR_ASK = { ask: null, askKind: null } as const;
