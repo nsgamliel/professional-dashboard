@@ -30,20 +30,15 @@ To use the dashboard from claude.ai, the phone app and scheduled tasks, add a cu
 
 ## Backups
 
-Cloudflare can rewind the live database to any minute of the last 7 days. A copy is also saved to `backups/live.sqlite` on this computer once a week, replacing the last one. Sign-ins aren't included.
+Cloudflare can rewind the live database to any minute of the last 7 days. No other copies of it are kept.
 
-```sh
-npm run live:schedule              # turn the weekly copy on (add -- --remove to turn it off)
-npm run live:backup                # make a copy now
-npm run live:restore               # see what's in the copy, and how to put it back
-```
-
-The local database is backed up to `backups/` when the app starts, every hour while it runs, and when it stops. All backups stay out of version control.
+The local database is backed up to `backups/` when the app starts, every hour while it runs, and when it stops. These stay out of version control.
 
 ```sh
 npm run db:restore                 # list the backups
 npm run db:restore -- <name>       # put one back, with the app stopped
 npm run db:trial-move              # check that the data can move to a new database
+npm run live:restore -- <file>     # see what a backup has, and how to put it on the live site
 ```
 
 ## Check it
