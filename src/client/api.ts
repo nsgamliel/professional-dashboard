@@ -9,6 +9,10 @@ import {
 import { useEffect } from "react";
 import type {
   ActivityEvent,
+  ApplicationDetail,
+  ApplicationInput,
+  ApplicationPatch,
+  ApplicationSummary,
   Decision,
   DecisionInput,
   FeatureDetail,
@@ -134,6 +138,23 @@ export const useHitList = (today: string) =>
     queryFn: () => request<HitList>(`/list?today=${today}`),
   });
 
+export const useOpenApplications = () =>
+  useQuery({
+    queryKey: ["applications", "open"],
+    queryFn: () => request<ApplicationSummary[]>("/applications"),
+  });
+/** Closed or archived. */
+export const useFinishedApplications = () =>
+  useQuery({
+    queryKey: ["applications", "finished"],
+    queryFn: () => request<ApplicationSummary[]>("/applications/finished"),
+  });
+export const useApplication = (id: number) =>
+  useQuery({
+    queryKey: ["applications", id],
+    queryFn: () => request<ApplicationDetail>(`/applications/${id}`),
+  });
+
 /** Any change can affect several views, so all of them refresh afterwards. */
 function useChange<Input, Output>(change: (input: Input) => Promise<Output>) {
   const client = useQueryClient();
@@ -182,3 +203,15 @@ export const useUpdateListItem = () =>
   );
 export const useReorderList = () =>
   useChange((input: ListOrderInput) => request<null>("/list/order", "PUT", input));
+export const useCreateApplication = () =>
+  useChange((input: ApplicationInput) =>
+    request<ApplicationDetail>("/applications", "POST", input),
+  );
+export const useUpdateApplication = (id: number) =>
+  useChange((patch: ApplicationPatch) =>
+    request<ApplicationDetail>(`/applications/${id}`, "PATCH", patch),
+  );
+export const useAddApplicationNote = (id: number) =>
+  useChange((body: string) =>
+    request<ApplicationDetail>(`/applications/${id}/notes`, "POST", { body }),
+  );

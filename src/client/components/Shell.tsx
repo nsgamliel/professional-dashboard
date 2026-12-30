@@ -8,7 +8,7 @@ import { UnreachableNotice } from "./UnreachableNotice";
 const SECTIONS = [
   { to: "/home", label: "Home", ready: true },
   { to: "/projects", label: "Projects", ready: true },
-  { to: "/applications", label: "Applications", ready: false },
+  { to: "/applications", label: "Applications", ready: true },
   { to: "/leetcode", label: "LeetCode", ready: false },
   { to: "/networking", label: "Networking", ready: false },
 ];

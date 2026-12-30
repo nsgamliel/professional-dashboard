@@ -60,7 +60,9 @@ One short record per significant decision, kept in the project's repo. Every fea
 
 - Paste a link to add one. Company, role, location and salary fill in where the job board publishes them, and can always be typed or corrected.
 - States: new lead, applied, in progress, closed (rejected, not interested, withdrew or accepted).
-- In-progress applications have dated notes and a "needs me" switch.
+- Dated notes, newest first, in any state. Open applications are grouped by state, with the ones that need you at the top.
+- In-progress applications have a "needs me" switch. It turns on when an application moves to in progress, which usually means someone replied. New leads never count as needing you.
+- A job link can be added once, even after its application is closed or archived. Applications are archived, never deleted.
 - Applications belong to a **job search**, which is active or inactive. One is active at a time.
 - The scheduled job-leads task adds what it finds.
 

@@ -12,6 +12,7 @@ import {
 import {
   ACTORS,
   AI_LEVELS,
+  APPLICATION_STATES,
   ASK_KINDS,
   CATEGORIES,
   DECISION_STATUSES,
@@ -134,6 +135,43 @@ export const featureDecisions = sqliteTable(
   ],
 );
 
+export const applications = sqliteTable(
+  "applications",
+  {
+    id: id(),
+    company: words(),
+    role: words(),
+    location: words(),
+    salary: words(),
+    url: words(),
+    /** The link without tracking, so the same job can't be added twice. Null without a link. */
+    linkKey: text("link_key"),
+    state: text({ enum: APPLICATION_STATES }).notNull().default("lead"),
+    needsMe: integer("needs_me", { mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    archivedAt: text("archived_at"),
+  },
+  (t) => [
+    uniqueIndex("applications_link_key").on(t.linkKey),
+    index("applications_state").on(t.state),
+  ],
+);
+
+export const applicationNotes = sqliteTable(
+  "application_notes",
+  {
+    id: id(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => applications.id),
+    author: text({ enum: ACTORS }).notNull(),
+    body: text().notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("application_notes_application").on(t.applicationId)],
+);
+
 /** The history. Rows are only ever added. */
 export const events = sqliteTable(
   "events",
@@ -142,11 +180,16 @@ export const events = sqliteTable(
     /** Null for changes outside projects, such as to the hit list. */
     projectId: integer("project_id").references(() => projects.id),
     featureId: integer("feature_id").references(() => features.id),
+    applicationId: integer("application_id").references(() => applications.id),
     actor: text({ enum: ACTORS }).notNull(),
     text: text().notNull(),
     createdAt: text("created_at").notNull(),
   },
-  (t) => [index("events_feature").on(t.featureId), index("events_project").on(t.projectId)],
+  (t) => [
+    index("events_feature").on(t.featureId),
+    index("events_project").on(t.projectId),
+    index("events_application").on(t.applicationId),
+  ],
 );
 
 /** The hit list. An item stays until it's finished or deleted, whatever day it was for. */

@@ -6,6 +6,9 @@ import { queryClient } from "./api";
 import { Shell } from "./components/Shell";
 import "./index.css";
 import { AllProjects } from "./pages/AllProjects";
+import { ApplicationForm } from "./pages/ApplicationForm";
+import { ApplicationPanel } from "./pages/ApplicationPanel";
+import { ApplicationsLayout, ClosedApplications, OpenApplications } from "./pages/Applications";
 import { ComingSoon } from "./pages/ComingSoon";
 import { FeaturePanel } from "./pages/FeaturePanel";
 import { HomeLayout, Today, Tomorrow } from "./pages/Home";
@@ -14,6 +17,7 @@ import { Activity, InYourCourt, PickSomething, ProjectsLayout } from "./pages/Pr
 import { Plan } from "./pages/Plan";
 import { Decisions, ProjectHistory } from "./pages/ProjectTabs";
 
+const applicationPanel = { path: ":applicationId", element: <ApplicationPanel /> };
 const featurePanel = { path: "features/:featureId", element: <FeaturePanel /> };
 
 function ToBoard() {
@@ -57,13 +61,20 @@ const router = createBrowserRouter([
         ],
       },
       {
-        path: "/applications",
-        element: (
-          <ComingSoon
-            title="Applications"
-            about="Leads, applications and interviews will be here."
-          />
-        ),
+        element: <ApplicationsLayout />,
+        children: [
+          { path: "/applications", element: <Navigate to="/applications/open" replace /> },
+          {
+            path: "/applications/open",
+            element: <OpenApplications />,
+            children: [{ path: "new", element: <ApplicationForm /> }, applicationPanel],
+          },
+          {
+            path: "/applications/closed",
+            element: <ClosedApplications />,
+            children: [applicationPanel],
+          },
+        ],
       },
       {
         path: "/leetcode",
