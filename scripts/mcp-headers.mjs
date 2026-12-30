@@ -1,7 +1,6 @@
-// Gives Claude Code the local token for the dashboard, so it never has to be in version control.
-import { readFileSync } from "node:fs";
+// Gives Claude Code the live site's token, so it never has to be in version control.
+import { existsSync, readFileSync } from "node:fs";
 
-const file = new URL("../.dev.vars", import.meta.url);
-const token = readFileSync(file, "utf8").match(/^MCP_TOKEN=(.+)$/m)?.[1];
-if (!token) throw new Error("No MCP_TOKEN in .dev.vars. Run `npm run dev` once to create it.");
-console.log(JSON.stringify({ Authorization: `Bearer ${token}` }));
+const file = new URL("../.live-token", import.meta.url);
+if (!existsSync(file)) throw new Error("No .live-token. Run `npm run live:token` to make one.");
+console.log(JSON.stringify({ Authorization: `Bearer ${readFileSync(file, "utf8").trim()}` }));
