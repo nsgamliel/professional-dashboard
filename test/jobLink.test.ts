@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isPublic, readJobLink } from "../src/server/jobLink";
-import { fillBlanks, withoutFound } from "../src/shared/applications";
+import { forBlanks, withoutFilled } from "../src/shared/applications";
 import { NO_DETAILS } from "../src/shared/model";
 
 /** Stands in for every other website. Anything not listed can't be reached. */
@@ -41,6 +41,12 @@ describe("a page with standard job data", () => {
     ["in a graph", { "@graph": [{ "@type": "WebPage" }, { ...posting, "@type": ["JobPosting"] }] }],
   ])("is read when the job is %s", async (_, data) => {
     web({ [link]: () => new Response(page({ "@type": "WebSite" }) + page(data)) });
+    expect(await readJobLink(link)).toEqual(found);
+  });
+
+  it("is read even with line breaks inside its text", async () => {
+    const broken = page({ ...posting, description: "One two" }).replace("One two", "One\n\ttwo");
+    web({ [link]: () => new Response(broken) });
     expect(await readJobLink(link)).toEqual(found);
   });
 
@@ -202,9 +208,10 @@ it("answers over the API, and never with an error for a link that can't be read"
 
 it("only fills in blanks, and only takes back what it filled in", () => {
   const typed = { company: "Mine", role: " ", location: "", salary: "" };
-  const filled = fillBlanks(typed, found);
-  expect(filled).toEqual({ ...found, company: "Mine" });
-  expect(withoutFound({ ...filled, location: "York" }, found)).toEqual({
+  const filled = forBlanks(typed, found);
+  expect(filled).toEqual({ ...found, company: "" });
+  const form = { ...filled, company: "Mine", location: "York" };
+  expect(withoutFilled(form, filled)).toEqual({
     company: "Mine",
     role: "",
     location: "York",

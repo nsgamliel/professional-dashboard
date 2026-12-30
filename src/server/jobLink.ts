@@ -182,11 +182,15 @@ function fromPage(html: string): JobDetails | null {
 }
 
 function parse(json: string): unknown {
-  try {
-    return JSON.parse(json);
-  } catch {
-    return null;
+  // Some sites leave line breaks inside the text, which JSON doesn't allow.
+  for (const text of [json, json.replace(/[\r\n\t]/g, " ")]) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // Try the next one.
+    }
   }
+  return null;
 }
 
 function findPosting(found: unknown): Data | undefined {

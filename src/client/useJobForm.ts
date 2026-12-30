@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fillBlanks, withoutFound } from "../shared/applications";
+import { forBlanks, withoutFilled } from "../shared/applications";
 import { type ApplicationInput, type JobDetails, NO_DETAILS } from "../shared/model";
 import { lookUpJob } from "./api";
 
@@ -16,14 +16,15 @@ export function useJobForm() {
   }
 
   const [status, setStatus] = useState<"looking" | "found" | "nothing" | null>(null);
-  const lookup = useRef({ url: "", found: NO_DETAILS, done: Promise.resolve() });
+  /** The last link looked up, and what it filled in. */
+  const lookup = useRef({ url: "", filled: NO_DETAILS, done: Promise.resolve() });
 
   /** Looks up the link, once, and fills in the blanks. Resolves when that's finished. */
   function lookUp(): Promise<void> {
     const url = latest.current.url.trim();
     if (url === lookup.current.url) return lookup.current.done;
-    change(withoutFound(latest.current, lookup.current.found));
-    const mine = { url, found: NO_DETAILS, done: Promise.resolve() };
+    change(withoutFilled(latest.current, lookup.current.filled));
+    const mine = { url, filled: NO_DETAILS, done: Promise.resolve() };
     lookup.current = mine;
     if (!/^https?:\/\/\S+$/i.test(url)) {
       setStatus(null);
@@ -35,8 +36,8 @@ export function useJobForm() {
       .then((found) => {
         // The link may have been changed in the meantime.
         if (lookup.current !== mine) return;
-        mine.found = found;
-        change(fillBlanks(latest.current, found));
+        mine.filled = forBlanks(latest.current, found);
+        change(filledOnly(mine.filled));
         setStatus(Object.values(found).some(Boolean) ? "found" : "nothing");
       });
     return mine.done;
@@ -58,3 +59,6 @@ export function useJobForm() {
 
   return { form, change, status, lookUp, finished };
 }
+
+const filledOnly = (filled: JobDetails) =>
+  Object.fromEntries(Object.entries(filled).filter(([, value]) => value)) as Partial<JobDetails>;

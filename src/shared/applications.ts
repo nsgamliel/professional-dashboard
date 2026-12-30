@@ -22,17 +22,17 @@ export function applicationName(a: Pick<Application, "company" | "role" | "url">
 
 const DETAILS = Object.keys(NO_DETAILS) as (keyof JobDetails)[];
 
-/** Adds what was found automatically, but only where nothing was typed. */
-export function fillBlanks<T extends JobDetails>(typed: T, found: JobDetails): T {
-  const filled = { ...typed };
-  for (const field of DETAILS) if (!typed[field].trim()) filled[field] = found[field];
-  return filled;
+/** The part of what was found that belongs in the form: only what nobody typed. */
+export function forBlanks(typed: JobDetails, found: JobDetails): JobDetails {
+  const filling = { ...NO_DETAILS };
+  for (const field of DETAILS) if (!typed[field].trim()) filling[field] = found[field];
+  return filling;
 }
 
-/** Takes back what another link filled in, and leaves anything typed or corrected since. */
-export function withoutFound<T extends JobDetails>(form: T, found: JobDetails): T {
+/** Takes back what a link filled in, and leaves anything typed or corrected. */
+export function withoutFilled<T extends JobDetails>(form: T, filled: JobDetails): T {
   const rest = { ...form };
-  for (const field of DETAILS) if (form[field] === found[field]) rest[field] = "";
+  for (const field of DETAILS) if (form[field] === filled[field]) rest[field] = "";
   return rest;
 }
 

@@ -124,11 +124,21 @@ test("a link fills in the blanks, and never what was typed", async ({ page }, in
   await expect(form.getByLabel("Location")).toHaveValue("York");
   await expect(form.getByLabel("Salary")).toHaveValue("");
 
+  // Typing the same as the link says is still typing.
+  await form.getByLabel("Location").fill("Leeds");
+  await form.getByLabel("Link").fill(url(1));
+  await form.getByLabel("Link").blur();
+  await expect(form.getByLabel("Salary")).toHaveValue("$20 an hour");
+  await form.getByLabel("Link").fill(url(2));
+  await form.getByLabel("Link").blur();
+  await expect(form.getByLabel("Company")).toHaveValue("Other");
+  await expect(form.getByLabel("Location")).toHaveValue("Leeds");
+
   // A detail cleared on purpose stays that way.
   await form.getByLabel("Company").fill("");
   await form.getByRole("button", { name: "Add application" }).click();
   const panel = page.getByRole("dialog", { name: "Head baker", exact: true });
-  await expect(panel.getByText("York")).toBeVisible();
+  await expect(panel.getByText("Leeds")).toBeVisible();
 });
 
 test("adding right after pasting waits for the details", async ({ page }, info) => {
