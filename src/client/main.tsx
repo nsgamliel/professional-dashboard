@@ -6,6 +6,7 @@ import { queryClient } from "./api";
 import { Shell } from "./components/Shell";
 import "./index.css";
 import { AllProjects } from "./pages/AllProjects";
+import { ApplicationForm } from "./pages/ApplicationForm";
 import { ApplicationPanel } from "./pages/ApplicationPanel";
 import { ApplicationsLayout, ClosedApplications, OpenApplications } from "./pages/Applications";
 import { ComingSoon } from "./pages/ComingSoon";
@@ -66,7 +67,7 @@ const router = createBrowserRouter([
           {
             path: "/applications/open",
             element: <OpenApplications />,
-            children: [applicationPanel],
+            children: [{ path: "new", element: <ApplicationForm /> }, applicationPanel],
           },
           {
             path: "/applications/closed",

@@ -131,6 +131,7 @@ describe("the same job", () => {
   it.each([
     ["https://example.com/j?id=1", "https://example.com/j?id=2"],
     ["https://example.com/#/jobs/1", "https://example.com/#/jobs/2"],
+    ["https://example.com/careers#backend", "https://example.com/careers#designer"],
     ["https://example.com/Jobs/a", "https://example.com/Jobs/A"],
   ])("isn't confused by %s and %s", (a, b) => expect(linkKey(a)).not.toBe(linkKey(b)));
 });

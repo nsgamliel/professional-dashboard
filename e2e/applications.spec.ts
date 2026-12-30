@@ -76,3 +76,18 @@ test("archived applications can be restored", async ({ page, request }) => {
   await page.getByRole("button", { name: "Close" }).click();
   await expect(group(page, "New leads")).toContainText("Restorable");
 });
+
+test("Back closes a new application, after asking about what was typed", async ({ page }) => {
+  await page.goto("/applications/open");
+  await page.getByRole("link", { name: "Closed", exact: true }).click();
+  await page.getByRole("button", { name: "New application" }).click();
+  const form = page.getByRole("dialog", { name: "New application" });
+  await form.getByLabel("Company").fill("Half typed");
+  page.once("dialog", (d) => d.dismiss());
+  await page.evaluate(() => history.back());
+  await expect(form.getByLabel("Company")).toHaveValue("Half typed");
+  page.once("dialog", (d) => d.accept());
+  await page.evaluate(() => history.back());
+  await expect(form).toBeHidden();
+  await expect(page).toHaveURL(/\/applications\/closed$/);
+});

@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { isClosed } from "../../shared/applications";
 import type { ApplicationInput } from "../../shared/model";
 import { useCreateApplication } from "../api";
 import { Button, Dialog, Field, inputClass, Select } from "../components/ui";
 import { applicationStateOptions } from "../options";
+import { useClosePanel } from "../useClosePanel";
 
 const TEXT_FIELDS = [
   { name: "company", label: "Company" },
@@ -14,7 +15,10 @@ const TEXT_FIELDS = [
   { name: "url", label: "Link" },
 ] as const;
 
-export function ApplicationForm({ onClose }: { onClose: () => void }) {
+/** Has its own address, so the browser's Back button closes it from either tab. */
+export function ApplicationForm() {
+  const close = useClosePanel();
+  const { state: from } = useLocation();
   const create = useCreateApplication();
   const navigate = useNavigate();
   const [form, setForm] = useState<Required<ApplicationInput>>({
@@ -28,7 +32,7 @@ export function ApplicationForm({ onClose }: { onClose: () => void }) {
   const identified = [form.company, form.role, form.url].some((s) => s.trim());
 
   return (
-    <Dialog title="New application" onClose={onClose}>
+    <Dialog title="New application" onClose={close}>
       <form
         className="space-y-4"
         data-unsaved={TEXT_FIELDS.some(({ name }) => form[name].trim())}
@@ -36,8 +40,10 @@ export function ApplicationForm({ onClose }: { onClose: () => void }) {
           e.preventDefault();
           create.mutate(form, {
             onSuccess: ({ id, state }) => {
-              onClose();
-              void navigate(`/applications/${isClosed(state) ? "closed" : "open"}/${id}`);
+              void navigate(`/applications/${isClosed(state) ? "closed" : "open"}/${id}`, {
+                replace: true,
+                state: from,
+              });
             },
           });
         }}

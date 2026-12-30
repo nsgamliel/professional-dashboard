@@ -1,21 +1,23 @@
-import { type ReactNode, useState } from "react";
-import { Link, Outlet } from "react-router";
+import type { ReactNode } from "react";
+import { Link, Outlet, useNavigate } from "react-router";
 import { applicationName, groupApplications, isClosed, needsYou } from "../../shared/applications";
 import { type ApplicationSummary, LABELS } from "../../shared/model";
 import { useFinishedApplications, useOpenApplications } from "../api";
 import { CourtMark } from "../components/Court";
 import { Tabs } from "../components/Tabs";
 import { Button, Empty, Loaded, When } from "../components/ui";
-import { ApplicationForm } from "./ApplicationForm";
 
 export function ApplicationsLayout() {
   const yours = (useOpenApplications().data ?? []).filter(needsYou).length;
-  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
   return (
     <div className="max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl">Applications</h1>
-        <Button look="primary" onClick={() => setAdding(true)}>
+        <Button
+          look="primary"
+          onClick={() => navigate("/applications/open/new", { state: { fromList: true } })}
+        >
           New application
         </Button>
       </div>
@@ -40,7 +42,6 @@ export function ApplicationsLayout() {
         ]}
       />
       <Outlet />
-      {adding && <ApplicationForm onClose={() => setAdding(false)} />}
     </div>
   );
 }

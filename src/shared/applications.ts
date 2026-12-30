@@ -31,6 +31,8 @@ export function groupApplications(open: ApplicationSummary[]) {
 }
 
 const TRACKING = /^(utm_.*|gclid|fbclid|gh_src|lever-source|lever-origin|trk|trackingId)$/i;
+/** Jumps to the application form, or to some highlighted text. */
+const SAME_JOB = /^#(app|apply|:~:.*)$/i;
 
 /**
  * The same for every link to one job posting, or null without a link. Only removes what is known to
@@ -49,8 +51,8 @@ export function linkKey(link: string): string | null {
     ? []
     : [...url.searchParams].filter(([name]) => !TRACKING.test(name)).sort(byText);
   const query = params.length > 0 ? `?${new URLSearchParams(params)}` : "";
-  // Some job boards put the job's address after the #.
-  const hash = /^#!?\//.test(url.hash) ? url.hash : "";
+  // Some careers pages say which job it is after the #, so only known endings are dropped.
+  const hash = pathIsEnough || SAME_JOB.test(url.hash) ? "" : url.hash;
   return host + path + query + hash;
 }
 
