@@ -33,6 +33,14 @@ it("needs the right token", async () => {
   }
 });
 
+it("only takes requests it can answer right away", async () => {
+  const headers = { Authorization: `Bearer ${env.MCP_TOKEN}`, Accept: "text/event-stream" };
+  for (const method of ["GET", "DELETE"]) {
+    const res = await exports.default.fetch("http://localhost/mcp", { method, headers });
+    expect(res.status).toBe(405);
+  }
+});
+
 it("offers no way to delete anything or change an AI level", async () => {
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).filter((n) => /delete|remove/.test(n))).toEqual([]);

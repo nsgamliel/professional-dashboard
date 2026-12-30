@@ -19,6 +19,15 @@ Open http://127.0.0.1:5180. The database is created on first run and lives in `.
 
 Claude Code sessions opened in this folder can manage tickets through `.mcp.json` while the app is running. Claude Code asks you to approve the connection the first time.
 
+For the live site, Claude needs a token of its own:
+
+```sh
+npm run live:token                 # make a new one, which stops the old one
+npm run live:token -- --copy       # copy it, without showing it
+```
+
+To use the dashboard from claude.ai, the phone app and scheduled tasks, add a custom connector with the live site's address followed by `/mcp`. For the sign-in method, choose an API key sent as `Authorization: Bearer`, and paste the token.
+
 ## Backups
 
 Cloudflare can rewind the live database to any minute of the last 7 days. A copy is also saved to `backups/live.sqlite` on this computer once a week, replacing the last one. Sign-ins aren't included.
