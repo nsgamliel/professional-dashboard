@@ -3,17 +3,20 @@
 // npm run db:trial-move              tries it with a copy of your real data
 // npm run db:trial-move -- --sample  tries it with made-up data (part of npm run check)
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   backup,
+  countRows,
   databaseFile,
   exportRows,
   LOCAL_STATE,
   migrate,
+  replaceRows,
   restore,
+  upToDate,
   wrangler,
 } from "./database.mjs";
 
@@ -32,9 +35,27 @@ try {
 
   migrate(at("moved"));
   writeFileSync(at("rows.sql"), rows);
-  const load = ["--local", "--persist-to", at("moved"), "--file", at("rows.sql"), "--yes"];
-  wrangler("d1", "execute", "dashboard", ...load);
+  const load = (sql) => {
+    const target = ["--local", "--persist-to", at("moved")];
+    wrangler("d1", "execute", "dashboard", ...target, "--yes", "--file", at(sql));
+  };
+  load("rows.sql");
   assert.equal(exportRows(databaseFile(at("moved"))), rows, "The moved data is different");
+
+  // The same again over rows that are already there, the way a backup goes back to the live site.
+  writeFileSync(at("replace.sql"), replaceRows(copy));
+  load("replace.sql");
+  assert.equal(exportRows(databaseFile(at("moved"))), rows, "The replaced data is different");
+
+  // A backup from before some of the tables existed. What's in the newer ones has to go too.
+  const old = at("old.sqlite");
+  makeOldBackup(old);
+  const upgraded = upToDate(old, temp);
+  writeFileSync(at("old.sql"), replaceRows(upgraded));
+  load("old.sql");
+  assert.equal(countRows(databaseFile(at("moved"))).projects, 1);
+  assert.equal(countRows(databaseFile(at("moved"))).list_items, 0, "Newer rows were left behind");
+  assert.equal(exportRows(databaseFile(at("moved"))), exportRows(upgraded));
 
   migrate(at("restored"));
   restore(copy, at("restored"), at("replaced"));
@@ -44,6 +65,19 @@ try {
   console.log(`Moved and restored ${count} rows with nothing lost or changed.`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
+}
+
+/** As the first migration left it. */
+function makeOldBackup(file) {
+  const db = new DatabaseSync(file);
+  db.exec(readFileSync(new URL("../migrations/0000_projects.sql", import.meta.url), "utf8"));
+  db.exec(`create table d1_migrations (
+      id integer primary key autoincrement, name text unique,
+      applied_at timestamp default current_timestamp not null
+    );
+    insert into d1_migrations (name) values ('0000_projects.sql');
+    insert into projects (name, created_at, updated_at) values ('Old', '2026-01-02', '2026-01-02');`);
+  db.close();
 }
 
 function addSampleRows(file) {

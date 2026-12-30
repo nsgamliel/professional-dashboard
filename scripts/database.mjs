@@ -4,18 +4,23 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const LOCAL_STATE = join(root, ".wrangler/state");
 export const BACKUPS = join(root, "backups");
+/** The one copy of the live database, replaced every week. */
+export const LIVE_BACKUP = join(BACKUPS, "live.sqlite");
 
 export function wrangler(...args) {
   const result = spawnSync("npx", ["wrangler", ...args], {
@@ -107,6 +112,105 @@ export function stamp(date) {
   return `${day}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
 }
 
+/**
+ * Downloads the live database into a file, replacing the last copy only once the new one is
+ * complete. Sign-ins are left out: restoring them could let a lost phone back in.
+ * An empty database never replaces a copy with rows, which may be all that is left of them.
+ */
+export function backupLive(file = LIVE_BACKUP, database = "dashboard") {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  inTemp((temp) => {
+    const copy = downloadLive(temp, database);
+    if (existsSync(file) && hasRows(file) && !hasRows(copy)) {
+      throw new Error(`The live database is empty, so ${file} was kept.`);
+    }
+    copyFileSync(copy, `${file}.partial`);
+    renameSync(`${file}.partial`, file);
+  });
+}
+
+const hasRows = (file) => Object.values(countRows(file)).some((n) => n > 0);
+
+/** Downloads the live database into a folder, and returns the file. */
+function downloadLive(folder, database) {
+  const dump = join(folder, "dump.sql");
+  wrangler("d1", "export", database, "--remote", "--skip-confirmation", "--output", dump);
+  const file = join(folder, "live.sqlite");
+  // The download lists tables in any order, so links are checked at the end instead.
+  const db = new DatabaseSync(file, { enableForeignKeyConstraints: false });
+  try {
+    db.exec(readFileSync(dump, "utf8"));
+    // Deleting only marks the space as free. Vacuum rewrites the file without what was there.
+    db.exec("delete from login_sessions; vacuum;");
+    if (db.prepare("pragma foreign_key_check").all().length > 0) {
+      throw new Error("The downloaded copy has broken links.");
+    }
+  } finally {
+    db.close();
+  }
+  return file;
+}
+
+/**
+ * Replaces everything in the live database with a backup, then downloads it again to compare.
+ * Cloudflare undoes the whole change if any of it fails. Who is signed in stays the same.
+ */
+export function replaceLive(backupFile, database = "dashboard") {
+  inTemp((temp) => {
+    const file = upToDate(backupFile, temp);
+    const sql = join(temp, "rows.sql");
+    writeFileSync(sql, replaceRows(file));
+    wrangler("d1", "execute", database, "--remote", "--yes", "--file", sql);
+    if (exportRows(downloadLive(temp, database)) !== exportRows(file)) {
+      throw new Error("The live data doesn't match the backup.");
+    }
+  });
+}
+
+/** A copy of a backup with the migrations made since, so it has the tables the app has now. */
+export function upToDate(backupFile, folder) {
+  const state = join(folder, "up-to-date");
+  migrate(state);
+  restore(backupFile, state, join(folder, "empty"));
+  migrate(state);
+  return databaseFile(state);
+}
+
+function inTemp(work) {
+  const temp = mkdtempSync(join(tmpdir(), "dashboard-"));
+  try {
+    return work(temp);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+/** SQL that swaps everything in a database for the rows in a file. */
+export function replaceRows(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const rows = exportRows(file);
+    const start = rows.indexOf("\n") + 1;
+    const clear = inOrder(db)
+      .toReversed()
+      .map((table) => `delete from "${table}";\n`);
+    return rows.slice(0, start) + clear.join("") + rows.slice(start);
+  } finally {
+    db.close();
+  }
+}
+
+export function countRows(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return Object.fromEntries(
+      inOrder(db).map((t) => [t, db.prepare(`select count(*) as n from "${t}"`).get().n]),
+    );
+  } finally {
+    db.close();
+  }
+}
+
 /** Every row as SQL, for loading into a database that already has the same (empty) tables. */
 export function exportRows(file) {
   const db = new DatabaseSync(file, { readOnly: true });
@@ -126,12 +230,12 @@ export function exportRows(file) {
   }
 }
 
-/** The app's tables, each after the ones it refers to. */
+/** The app's tables, each after the ones it refers to. Sign-ins aren't part of the data. */
 function inOrder(db) {
   const tables = db
     .prepare(
       `select name from sqlite_master where type = 'table' and name not like 'sqlite_%'
-       and name not like '_cf_%' and name <> 'd1_migrations' order by name`,
+       and name not like '_cf_%' and name not in ('d1_migrations', 'login_sessions') order by name`,
     )
     .all()
     .map((t) => t.name);

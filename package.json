@@ -17,6 +17,9 @@
     "db:migrate": "wrangler d1 migrations apply dashboard --local",
     "db:restore": "node scripts/restore.mjs",
     "db:trial-move": "node scripts/trial-move.mjs",
+    "live:backup": "node scripts/backup-live.mjs",
+    "live:restore": "node scripts/restore-live.mjs",
+    "live:schedule": "node scripts/schedule-backup.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run db:trial-move -- --sample && npm run build && npm run test:e2e"
   },
   "dependencies": {
