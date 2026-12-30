@@ -2,13 +2,35 @@
  * Everything that reads or changes the data. The interface and Claude both go through here,
  * so the AI-level rules and the history apply to both.
  */
-import { and, asc, desc, eq, gte, isNull, lt, max, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  max,
+  ne,
+  not,
+  or,
+  type SQL,
+  sql,
+  getTableColumns,
+} from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
+import { applicationName, linkKey } from "../shared/applications";
 import {
   type ActivityEvent,
   type Actor,
+  type Application,
+  type ApplicationDetail,
+  type applicationInput,
+  type ApplicationPatch,
+  type ApplicationSummary,
   type AskKind,
   type decisionInput,
   type Feature,
@@ -22,6 +44,7 @@ import {
   type listItemInput,
   type ListItemPatch,
   type ListOrderInput,
+  OPEN_STATES,
   type Project,
   type ProjectDetail,
   type projectInput,
@@ -636,8 +659,8 @@ export class Dashboard {
     ]);
   }
 
-  private onlyYou() {
-    if (this.actor === "claude") throw new NotAllowed("Only the user changes their hit list.");
+  private onlyYou(what = "their hit list") {
+    if (this.actor === "claude") throw new NotAllowed(`Only the user changes ${what}.`);
   }
 
   private async listItem(id: number): Promise<ListItem> {
@@ -673,6 +696,175 @@ export class Dashboard {
           sql`not exists (select 1 from ${t.listItems} where ${t.listItems.day} = ${day} and ${t.listItems.deletedAt} is null)`,
         ),
       );
+  }
+
+  // Applications. Claude has no actions for these yet, so only the user changes them.
+
+  /** Everything still open. The ones that changed last come first. */
+  async openApplications(): Promise<ApplicationSummary[]> {
+    return this.applications(and(IS_OPEN, isNull(t.applications.archivedAt))!);
+  }
+
+  async finishedApplications(): Promise<ApplicationSummary[]> {
+    return this.applications(not(and(IS_OPEN, isNull(t.applications.archivedAt))!));
+  }
+
+  async application(id: number): Promise<ApplicationDetail> {
+    const application = await this.applicationRow(id);
+    const [notes, history] = await Promise.all([
+      this.db
+        .select()
+        .from(t.applicationNotes)
+        .where(eq(t.applicationNotes.applicationId, id))
+        .orderBy(desc(t.applicationNotes.id)),
+      this.db
+        .select()
+        .from(t.events)
+        .where(eq(t.events.applicationId, id))
+        .orderBy(desc(t.events.id)),
+    ]);
+    return { ...application, notes, history };
+  }
+
+  async createApplication(input: z.output<typeof applicationInput>): Promise<ApplicationDetail> {
+    this.onlyYou("applications");
+    requireName(input);
+    const at = now();
+    const [[row]] = await this.uniqueLink(input.url, () =>
+      this.db.batch([
+        this.db
+          .insert(t.applications)
+          .values({
+            ...input,
+            linkKey: linkKey(input.url),
+            needsMe: input.state === "in_progress",
+            createdAt: at,
+            updatedAt: at,
+          })
+          .returning({ id: t.applications.id }),
+        // A batch runs without interruption, so the newest application is the one just added.
+        this.applicationEvent(
+          sql`(select max(id) from ${t.applications})`,
+          `added this as ${LABELS[input.state]}`,
+        ),
+      ]),
+    );
+    return this.application(row!.id);
+  }
+
+  async updateApplication(id: number, patch: ApplicationPatch): Promise<ApplicationDetail> {
+    this.onlyYou("applications");
+    const before = await this.applicationRow(id);
+    const { archived, needsMe, ...fields } = patch;
+    const after = { ...before, ...fields };
+    requireName(after);
+    const set: Partial<typeof t.applications.$inferInsert> = { ...fields };
+    const changes: string[] = [];
+    for (const field of ["company", "role", "location", "salary"] as const) {
+      if (!changed(fields[field], before[field])) continue;
+      changes.push(
+        fields[field] ? `set the ${field} to ${quote(fields[field])}` : `cleared the ${field}`,
+      );
+    }
+    if (changed(fields.url, before.url)) {
+      set.linkKey = linkKey(fields.url);
+      changes.push(fields.url ? "changed the link" : "removed the link");
+    }
+    if (changed(fields.state, before.state)) {
+      // It usually moves to in progress because someone replied, which makes it your turn.
+      set.needsMe = needsMe ?? fields.state === "in_progress";
+      changes.push(`moved this from ${LABELS[before.state]} to ${LABELS[fields.state]}`);
+    } else if (changed(needsMe, before.needsMe)) {
+      set.needsMe = needsMe;
+      changes.push(needsMe ? "marked this as needing you" : "marked this as not needing you");
+    }
+    if (set.needsMe && after.state !== "in_progress") {
+      throw new NotAllowed("Only an application in progress can need you.");
+    }
+    if (changed(archived, !!before.archivedAt)) {
+      set.archivedAt = archived ? now() : null;
+      changes.push(archived ? "archived this" : "restored this");
+    }
+    if (changes.length > 0) {
+      await this.uniqueLink(after.url, () =>
+        this.batch([
+          this.db
+            .update(t.applications)
+            .set({ ...set, updatedAt: later(before.updatedAt) })
+            .where(eq(t.applications.id, id)),
+          ...changes.map((text) => this.applicationEvent(id, text)),
+        ]),
+      );
+    }
+    return this.application(id);
+  }
+
+  async addApplicationNote(id: number, body: string): Promise<ApplicationDetail> {
+    this.onlyYou("applications");
+    const { updatedAt } = await this.applicationRow(id);
+    await this.batch([
+      this.db
+        .insert(t.applicationNotes)
+        .values({ applicationId: id, author: this.actor, body, createdAt: now() }),
+      this.db
+        .update(t.applications)
+        .set({ updatedAt: later(updatedAt) })
+        .where(eq(t.applications.id, id)),
+      this.applicationEvent(id, "added a note"),
+    ]);
+    return this.application(id);
+  }
+
+  private async applications(where: SQL): Promise<ApplicationSummary[]> {
+    const { linkKey: _, ...columns } = getTableColumns(t.applications);
+    return this.db
+      .select({
+        ...columns,
+        latestNote: sql<string | null>`substr(${t.applicationNotes.body}, 1, 300)`,
+        latestNoteAt: t.applicationNotes.createdAt,
+      })
+      .from(t.applications)
+      .leftJoin(
+        t.applicationNotes,
+        eq(
+          t.applicationNotes.id,
+          sql`(select max(n.id) from application_notes n where n.application_id = ${t.applications.id})`,
+        ),
+      )
+      .where(where)
+      .orderBy(desc(t.applications.updatedAt), desc(t.applications.id));
+  }
+
+  private async applicationRow(id: number): Promise<Application> {
+    const { linkKey: _, ...columns } = getTableColumns(t.applications);
+    const [row] = await this.db
+      .select(columns)
+      .from(t.applications)
+      .where(eq(t.applications.id, id));
+    if (!row) throw new NotFound("That application doesn't exist.");
+    return row;
+  }
+
+  /** Saves something that sets a link, and says which application already has it if one does. */
+  private async uniqueLink<T>(url: string, save: () => Promise<T>): Promise<T> {
+    try {
+      return await save();
+    } catch (error) {
+      if (!describe(error).includes("applications.link_key")) throw error;
+      const [other] = await this.db
+        .select()
+        .from(t.applications)
+        .where(eq(t.applications.linkKey, linkKey(url)!));
+      const name = other ? `: ${applicationName(other)}` : "";
+      const where = other?.archivedAt ? " It's archived." : "";
+      throw new NotAllowed(`You already have an application with that link${name}.${where}`);
+    }
+  }
+
+  private applicationEvent(applicationId: number | SQL, text: string) {
+    return this.db
+      .insert(t.events)
+      .values({ applicationId, actor: this.actor, text, createdAt: now() });
   }
 
   // Helpers
@@ -793,6 +985,14 @@ function describe(error: unknown): string {
 
 const OPEN_ITEM = and(isNull(t.listItems.doneAt), isNull(t.listItems.deletedAt));
 const LAST_POSITION = sql<number>`(select coalesce(max(position), 0) + 1 from list_items)`;
+
+const IS_OPEN = inArray(t.applications.state, [...OPEN_STATES]);
+
+function requireName(a: Pick<Application, "company" | "role" | "url">) {
+  if (!a.company && !a.role && !a.url) {
+    throw new NotAllowed("Add a company, a role or a link, so you can tell which job this is.");
+  }
+}
 
 const CLEAR_ASK = { ask: null, askKind: null } as const;
 

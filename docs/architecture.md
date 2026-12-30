@@ -13,6 +13,7 @@ flowchart LR
 
 - `src/shared/model.ts`: the shapes of the data and what counts as valid input
 - `src/shared/rules.ts`: the AI levels, meaning whose court a feature is in and what Claude may do
+- `src/shared/applications.ts`: which applications need you, and when two links are the same job
 - `src/shared/hitList.ts`: when a day starts, and which part of the home page an item belongs in
 - `src/server/service.ts`: every read and change to the dashboard's data
 - `src/server/api.ts`: the API for the page, where every change is recorded as yours
@@ -29,7 +30,7 @@ If Claude had tried to mark it done itself, the service would have refused and t
 
 ## Noticing changes
 
-Every change adds a numbered entry to the history, so the newest number works as a version for all the data. Checking it reads one row. The service must never change anything without adding an entry, or open pages won't notice. A test in `test/service.test.ts` goes through every kind of change to make sure.
+Every change adds a numbered entry to the history, so the newest number works as a version for all the data. Checking it reads one row. The service must never change anything without adding an entry, or open pages won't notice. Tests in `test/service.test.ts` and `test/applications.test.ts` go through every kind of change to make sure.
 
 ## Leftovers
 

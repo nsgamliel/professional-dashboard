@@ -1,0 +1,57 @@
+/** What the states of an application mean, and how to tell when two are for the same job. */
+import {
+  type Application,
+  type ApplicationState,
+  type ApplicationSummary,
+  CLOSED_STATES,
+} from "./model";
+
+export const isClosed = (state: ApplicationState) =>
+  (CLOSED_STATES as readonly ApplicationState[]).includes(state);
+
+export const needsYou = (a: Pick<Application, "state" | "needsMe" | "archivedAt">) =>
+  a.state === "in_progress" && a.needsMe && !a.archivedAt;
+
+/** What to call an application, using whatever is known about it. */
+export function applicationName(a: Pick<Application, "company" | "role" | "url">): string {
+  if (a.role && a.company) return `${a.role} at ${a.company}`;
+  return a.role || a.company || a.url.replace(/^https?:\/\/(www\.)?/i, "");
+}
+
+/** Open applications, with the ones that need you apart from the rest. */
+export function groupApplications(open: ApplicationSummary[]) {
+  const rest = open.filter((a) => !needsYou(a));
+  const inState = (state: ApplicationState) => rest.filter((a) => a.state === state);
+  return {
+    needsYou: open.filter(needsYou),
+    inProgress: inState("in_progress"),
+    applied: inState("applied"),
+    leads: inState("lead"),
+  };
+}
+
+const TRACKING = /^(utm_.*|gclid|fbclid|gh_src|lever-source|lever-origin|trk|trackingId)$/i;
+
+/**
+ * The same for every link to one job posting, or null without a link. Only removes what is known to
+ * be tracking, because mixing up two jobs is worse than listing one twice. Saved with each
+ * application, so changing this means updating the saved ones too.
+ */
+export function linkKey(link: string): string | null {
+  if (!link) return null;
+  if (!URL.canParse(link)) return link;
+  const url = new URL(link);
+  const host = url.host.replace(/^www\./, "");
+  const path = url.pathname.replace(/\/+$/, "");
+  // On a LinkedIn job page, the path alone says which job it is.
+  const pathIsEnough = /(^|\.)linkedin\.com$/.test(host) && /^\/jobs\/view\/./.test(path);
+  const params = pathIsEnough
+    ? []
+    : [...url.searchParams].filter(([name]) => !TRACKING.test(name)).sort(byText);
+  const query = params.length > 0 ? `?${new URLSearchParams(params)}` : "";
+  // Some job boards put the job's address after the #.
+  const hash = /^#!?\//.test(url.hash) ? url.hash : "";
+  return host + path + query + hash;
+}
+
+const byText = (a: string[], b: string[]) => (a.join("=") < b.join("=") ? -1 : 1);

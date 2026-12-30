@@ -13,6 +13,11 @@ export const ASK_KINDS = ["question", "approval"] as const;
 export const DECISION_STATUSES = ["accepted", "superseded"] as const;
 export const CATEGORIES = ["projects", "applications", "leetcode", "networking", "other"] as const;
 
+/** An application is in one of these. The closed ones say why it ended. */
+export const OPEN_STATES = ["lead", "applied", "in_progress"] as const;
+export const CLOSED_STATES = ["rejected", "not_interested", "withdrew", "accepted"] as const;
+export const APPLICATION_STATES = [...OPEN_STATES, ...CLOSED_STATES] as const;
+
 export type AiLevel = (typeof AI_LEVELS)[number];
 export type State = (typeof STATES)[number];
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
@@ -22,9 +27,10 @@ export type Actor = (typeof ACTORS)[number];
 export type AskKind = (typeof ASK_KINDS)[number];
 export type DecisionStatus = (typeof DECISION_STATUSES)[number];
 export type Category = (typeof CATEGORIES)[number];
+export type ApplicationState = (typeof APPLICATION_STATES)[number];
 
 export const LABELS: Record<
-  AiLevel | State | ProjectStatus | Priority | Size | DecisionStatus | Category,
+  AiLevel | State | ProjectStatus | Priority | Size | DecisionStatus | Category | ApplicationState,
   string
 > = {
   mine: "Mine",
@@ -51,6 +57,12 @@ export const LABELS: Record<
   leetcode: "LeetCode",
   networking: "Networking",
   other: "Other",
+  lead: "New lead",
+  applied: "Applied",
+  in_progress: "In progress",
+  rejected: "Rejected",
+  not_interested: "Not interested",
+  withdrew: "Withdrew",
 };
 
 const title = z.string().trim().min(1, "Give it a title").max(200);
@@ -154,6 +166,29 @@ export const listOrderInput = z.object({
   ids: z.array(itemId).min(1).max(500),
 });
 
+const shortText = z.string().trim().max(200);
+export const applicationInput = z.object({
+  company: shortText.default(""),
+  role: shortText.default(""),
+  location: shortText.default(""),
+  /** As written, since job boards publish ranges, hourly rates and different currencies. */
+  salary: shortText.default(""),
+  url: link.default(""),
+  state: z.enum(APPLICATION_STATES).default("lead"),
+});
+export const applicationPatch = z
+  .object({
+    company: shortText,
+    role: shortText,
+    location: shortText,
+    salary: shortText,
+    url: link,
+    state: z.enum(APPLICATION_STATES),
+    needsMe: z.boolean(),
+    archived: z.boolean(),
+  })
+  .partial();
+
 export type ProjectInput = z.input<typeof projectInput>;
 export type ProjectPatch = z.infer<typeof projectPatch>;
 export type FeatureInput = z.input<typeof featureInput>;
@@ -163,6 +198,8 @@ export type ListItemInput = z.input<typeof listItemInput>;
 export type ListItemPatch = z.infer<typeof listItemPatch>;
 export type ListOrderInput = z.infer<typeof listOrderInput>;
 export type RespondInput = z.input<typeof respondInput>;
+export type ApplicationInput = z.input<typeof applicationInput>;
+export type ApplicationPatch = z.infer<typeof applicationPatch>;
 
 export interface Project {
   id: number;
@@ -227,6 +264,7 @@ export interface HistoryEvent {
   /** Null for changes outside projects, such as to the hit list. */
   projectId: number | null;
   featureId: number | null;
+  applicationId: number | null;
   actor: Actor;
   text: string;
   createdAt: string;
@@ -283,4 +321,34 @@ export interface HitList {
   items: ListItem[];
   /** The last day before today that had a list. */
   lastDay: string | null;
+}
+export interface Application {
+  id: number;
+  company: string;
+  role: string;
+  location: string;
+  salary: string;
+  url: string;
+  state: ApplicationState;
+  /** Only used while it's in progress. */
+  needsMe: boolean;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+export interface ApplicationSummary extends Application {
+  /** The start of the newest note. */
+  latestNote: string | null;
+  latestNoteAt: string | null;
+}
+export interface ApplicationNote {
+  id: number;
+  applicationId: number;
+  author: Actor;
+  body: string;
+  createdAt: string;
+}
+export interface ApplicationDetail extends Application {
+  notes: ApplicationNote[];
+  history: HistoryEvent[];
 }

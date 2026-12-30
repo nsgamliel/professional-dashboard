@@ -37,3 +37,17 @@ it("refuses changes from other websites", async () => {
 it("refuses to turn the login off anywhere but on this computer", async () => {
   expect((await app.request("https://dashboard.example/api/projects", {}, env)).status).toBe(503);
 });
+
+it("adds, changes and lists applications", async () => {
+  const added = await send("/applications", "POST", { company: "Acme" });
+  expect(added.status).toBe(201);
+  const { id } = await added.json<{ id: number }>();
+  await send(`/applications/${id}/notes`, "POST", { body: "Hello" });
+  expect(await (await send("/applications")).json()).toMatchObject([{ id, latestNote: "Hello" }]);
+  await send(`/applications/${id}`, "PATCH", { state: "withdrew" });
+  expect(await (await send("/applications")).json()).toEqual([]);
+  expect(await (await send("/applications/finished")).json()).toMatchObject([{ id }]);
+  expect((await send("/applications", "POST", {})).status).toBe(409);
+  expect((await send("/applications", "POST", { url: "javascript:alert(1)" })).status).toBe(400);
+  expect((await send(`/applications/${id}`, "PATCH", { state: "closed" })).status).toBe(400);
+});

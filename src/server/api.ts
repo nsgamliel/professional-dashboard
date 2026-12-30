@@ -2,6 +2,8 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import {
+  applicationInput,
+  applicationPatch,
   checklistInput,
   checklistPatch,
   decisionInput,
@@ -72,6 +74,18 @@ export const api = new Hono<{ Bindings: Env }>()
   })
   .patch("/list/:id", async (c) =>
     c.json(await you(c).updateListItem(id(c), await body(c, listItemPatch), today(c))),
+  )
+  .get("/applications", async (c) => c.json(await you(c).openApplications()))
+  .get("/applications/finished", async (c) => c.json(await you(c).finishedApplications()))
+  .post("/applications", async (c) =>
+    c.json(await you(c).createApplication(await body(c, applicationInput)), 201),
+  )
+  .get("/applications/:id", async (c) => c.json(await you(c).application(id(c))))
+  .patch("/applications/:id", async (c) =>
+    c.json(await you(c).updateApplication(id(c), await body(c, applicationPatch))),
+  )
+  .post("/applications/:id/notes", async (c) =>
+    c.json(await you(c).addApplicationNote(id(c), (await body(c, noteInput)).body), 201),
   )
   .get("/activity", async (c) => {
     const projectId = c.req.query("project");
