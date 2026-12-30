@@ -118,54 +118,69 @@ export function stamp(date) {
  */
 export function backupLive(folder = CLOUD_BACKUPS, database = "dashboard") {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const partial = join(folder, "partial");
-  downloadLive(partial, database);
-  const latest = list(folder).at(-1);
-  if (latest && exportRows(join(folder, latest)) === exportRows(partial)) {
-    rmSync(partial);
-    return { name: latest, isNew: false };
-  }
-  const name = `dashboard-${stamp(new Date())}.sqlite`;
-  renameSync(partial, join(folder, name));
-  return { name, isNew: true };
+  return inTemp((temp) => {
+    const copy = downloadLive(temp, database);
+    const latest = list(folder).at(-1);
+    if (latest && exportRows(join(folder, latest)) === exportRows(copy)) {
+      return { name: latest, isNew: false };
+    }
+    const name = `dashboard-${stamp(new Date())}.sqlite`;
+    const partial = join(folder, "partial");
+    copyFileSync(copy, partial);
+    renameSync(partial, join(folder, name));
+    return { name, isNew: true };
+  });
 }
 
-function downloadLive(file, database) {
-  const temp = mkdtempSync(join(tmpdir(), "dashboard-live-"));
+/** Downloads the live database into a folder, and returns the file. */
+function downloadLive(folder, database) {
+  const dump = join(folder, "dump.sql");
+  wrangler("d1", "export", database, "--remote", "--skip-confirmation", "--output", dump);
+  const file = join(folder, "live.sqlite");
+  // The download lists tables in any order, so links are checked at the end instead.
+  const db = new DatabaseSync(file, { enableForeignKeyConstraints: false });
   try {
-    const dump = join(temp, "dump.sql");
-    wrangler("d1", "export", database, "--remote", "--skip-confirmation", "--output", dump);
-    rmSync(file, { force: true });
-    // The download lists tables in any order, so links are checked at the end instead.
-    const db = new DatabaseSync(file, { enableForeignKeyConstraints: false });
-    try {
-      db.exec(readFileSync(dump, "utf8"));
-      db.exec("delete from login_sessions");
-      if (db.prepare("pragma foreign_key_check").all().length > 0) {
-        throw new Error("The downloaded copy has broken links.");
-      }
-    } finally {
-      db.close();
+    db.exec(readFileSync(dump, "utf8"));
+    // Deleting only marks the space as free. Vacuum rewrites the file without what was there.
+    db.exec("delete from login_sessions; vacuum;");
+    if (db.prepare("pragma foreign_key_check").all().length > 0) {
+      throw new Error("The downloaded copy has broken links.");
     }
   } finally {
-    rmSync(temp, { recursive: true, force: true });
+    db.close();
   }
+  return file;
 }
 
 /**
  * Replaces everything in the live database with a backup, then downloads it again to compare.
  * Cloudflare undoes the whole change if any of it fails. Who is signed in stays the same.
  */
-export function replaceLive(file, database = "dashboard") {
-  const temp = mkdtempSync(join(tmpdir(), "dashboard-replace-"));
-  try {
+export function replaceLive(backupFile, database = "dashboard") {
+  inTemp((temp) => {
+    const file = upToDate(backupFile, temp);
     const sql = join(temp, "rows.sql");
-    writeFileSync(sql, replaceRows(file), { mode: 0o600 });
+    writeFileSync(sql, replaceRows(file));
     wrangler("d1", "execute", database, "--remote", "--yes", "--file", sql);
-    downloadLive(join(temp, "after"), database);
-    if (exportRows(join(temp, "after")) !== exportRows(file)) {
+    if (exportRows(downloadLive(temp, database)) !== exportRows(file)) {
       throw new Error("The live data doesn't match the backup.");
     }
+  });
+}
+
+/** A copy of a backup with the migrations made since, so it has the tables the app has now. */
+export function upToDate(backupFile, folder) {
+  const state = join(folder, "up-to-date");
+  migrate(state);
+  restore(backupFile, state, join(folder, "empty"));
+  migrate(state);
+  return databaseFile(state);
+}
+
+function inTemp(work) {
+  const temp = mkdtempSync(join(tmpdir(), "dashboard-"));
+  try {
+    return work(temp);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

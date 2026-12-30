@@ -25,7 +25,11 @@ if (process.argv.includes("--remove")) {
   mkdirSync(CLOUD_BACKUPS, { recursive: true, mode: 0o700 });
   // Not in this folder: macOS can keep background jobs out of Documents, and that has to show here.
   const log = join(homedir(), "Library/Logs/dashboard-backup.log");
-  const command = [node, join(root, "scripts/backup-live.mjs"), "--scheduled"];
+  const script = join(root, "scripts/backup-live.mjs");
+  // The notification is sent from out here, so it still works if the script can't even be opened.
+  const message = "Today's dashboard backup failed. Ask Claude to check it.";
+  const notify = `display notification "${message}" with title "Dashboard"`;
+  const command = ["/bin/sh", "-c", 'date; "$0" "$1" || osascript -e "$2"', node, script, notify];
   // At noon, or on waking if the Mac was asleep then. Also when you log in, in case it was off.
   writeFileSync(
     plist,
