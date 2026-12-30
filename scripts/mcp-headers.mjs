@@ -2,5 +2,9 @@
 import { existsSync, readFileSync } from "node:fs";
 
 const file = new URL("../.live-token", import.meta.url);
-if (!existsSync(file)) throw new Error("No .live-token. Run `npm run live:token` to make one.");
+if (!existsSync(file)) {
+  throw new Error(
+    "No .live-token here. Copy it from the folder that has it. A new one stops every connection.",
+  );
+}
 console.log(JSON.stringify({ Authorization: `Bearer ${readFileSync(file, "utf8").trim()}` }));
