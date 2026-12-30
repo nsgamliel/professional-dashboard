@@ -75,3 +75,16 @@ export function linkKey(link: string): string | null {
 }
 
 const byText = (a: string[], b: string[]) => (a.join("=") < b.join("=") ? -1 : 1);
+
+const LEGAL_ENDING = /( (inc|incorporated|llc|ltd|limited|corp|corporation|co|company|gmbh|plc))+$/;
+
+/** A company's name without what people write differently, such as accents, dots and "Inc." */
+export function companyKey(name: string): string {
+  const words = name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  return words.replace(LEGAL_ENDING, "").replaceAll(" ", "");
+}

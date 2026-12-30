@@ -22,7 +22,7 @@ import {
 import type { BatchItem } from "drizzle-orm/batch";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
-import { applicationName, linkKey } from "../shared/applications";
+import { applicationName, companyKey, linkKey } from "../shared/applications";
 import {
   type ActivityEvent,
   type Actor,
@@ -737,10 +737,10 @@ export class Dashboard {
   async seenJobs(companies: string[], urls: string[]): Promise<Application[]> {
     const all = await this.db.select().from(t.applications).orderBy(desc(t.applications.id));
     const keys = new Set(urls.map(linkKey));
-    const asked = companies.map(letters).filter((name) => name !== "");
+    const asked = companies.map(companyKey).filter((name) => name !== "");
     // Loose, because one company gets written as "Acme", "ACME, Inc." and "Acme Robotics".
     const isAsked = (company: string) => {
-      const known = letters(company);
+      const known = companyKey(company);
       return known !== "" && asked.some((name) => known.includes(name) || name.includes(known));
     };
     return all
@@ -1093,8 +1093,6 @@ function describe(error: unknown): string {
 
 const OPEN_ITEM = and(isNull(t.listItems.doneAt), isNull(t.listItems.deletedAt));
 const LAST_POSITION = sql<number>`(select coalesce(max(position), 0) + 1 from list_items)`;
-
-const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Only right inside the batch that adds it. */
 const NEWEST_APPLICATION = sql`(select max(id) from ${t.applications})`;
